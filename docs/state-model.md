@@ -41,7 +41,10 @@ The latest run `L` is the one first seen last. The last activity `A` is the
 latest `S` among runs, or `F` for runs without a start: a lost start does
 not prove the command did not run.
 
-`next_start_due_at = (A or M) + I + G`
+`next_start_due_at = max(A, M) + I + G`
+
+`M` counts when there are no runs, and after a removed job comes back: its
+old runs do not make it overdue right away.
 
 The first matching rule wins:
 
@@ -57,7 +60,9 @@ hang is the root cause.
 the deadline itself for a time-based change. A restart does not change it:
 states are recomputed from the database with the same rules.
 
-Settings changes apply to all deadlines from the next evaluation.
+Settings changes apply to all deadlines from the next evaluation. The
+`late` mark of a finished run is fixed when its finish arrives and does not
+change afterwards. A repeated event changes nothing.
 
 ## Examples
 
