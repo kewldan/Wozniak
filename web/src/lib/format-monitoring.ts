@@ -1,13 +1,26 @@
-const utcTime = new Intl.DateTimeFormat("ru-RU", {
-  dateStyle: "medium",
-  timeStyle: "medium",
-  timeZone: "UTC",
-});
+import { UTCDate } from "@date-fns/utc";
+import { format } from "date-fns";
+import { ru } from "date-fns/locale/ru";
 
 const seconds = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 
+export function formatUtcClock(date: Date) {
+  return format(new UTCDate(date.getTime()), "HH:mm", { locale: ru });
+}
+
+export function formatCompactTime(value: string, serverTime: string) {
+  const date = new UTCDate(value);
+  const sameYear =
+    date.getUTCFullYear() === new UTCDate(serverTime).getUTCFullYear();
+  return format(date, sameYear ? "d MMM · HH:mm" : "d MMM yyyy · HH:mm", {
+    locale: ru,
+  });
+}
+
 export function formatTime(value: string | null) {
-  return value === null ? "—" : utcTime.format(new Date(value));
+  return value === null
+    ? "—"
+    : format(new UTCDate(value), "d MMM yyyy 'г.,' HH:mm:ss", { locale: ru });
 }
 
 export function formatDuration(milliseconds: number | null) {
