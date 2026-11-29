@@ -1,9 +1,32 @@
 "use client";
 
 import { Clock3, Moon, Sun } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { formatUtcClock } from "@/lib/format-monitoring";
-import { systemThemeQuery, themeStorageKey } from "@/lib/theme";
+
+export function TasksNavLink() {
+  return useMounted() ? <CurrentTasksLink /> : <TasksLink />;
+}
+
+function CurrentTasksLink() {
+  const pathname = usePathname();
+  return <TasksLink current={pathname === "/"} />;
+}
+
+function TasksLink({ current = false }: { current?: boolean }) {
+  return (
+    <Link
+      href="/"
+      aria-current={current ? "page" : undefined}
+      className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-9 items-center rounded-lg px-2.5 text-sm font-semibold aria-[current=page]:bg-blue-100/80 aria-[current=page]:text-blue-950 sm:px-3 dark:aria-[current=page]:bg-blue-400/15 dark:aria-[current=page]:text-blue-200"
+    >
+      Задачи
+    </Link>
+  );
+}
 
 export function UtcClock() {
   const [time, setTime] = useState("");
@@ -32,38 +55,9 @@ export function UtcClock() {
 }
 
 export function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const systemTheme = window.matchMedia(systemThemeQuery);
-    setDark(root.classList.contains("dark"));
-
-    function syncSystemTheme(event: MediaQueryListEvent) {
-      if (!root.dataset.themePreference) {
-        root.classList.toggle("dark", event.matches);
-        setDark(event.matches);
-      }
-    }
-
-    systemTheme.addEventListener("change", syncSystemTheme);
-    return () => systemTheme.removeEventListener("change", syncSystemTheme);
-  }, []);
-
-  function toggleTheme() {
-    const root = document.documentElement;
-    const nextDark = !root.classList.contains("dark");
-    const nextTheme = nextDark ? "dark" : "light";
-
-    root.classList.toggle("dark", nextDark);
-    root.dataset.themePreference = nextTheme;
-    setDark(nextDark);
-    try {
-      localStorage.setItem(themeStorageKey, nextTheme);
-    } catch {
-      // The current page can still switch themes when storage is unavailable.
-    }
-  }
+  const mounted = useMounted();
+  const { resolvedTheme, setTheme } = useTheme();
+  const dark = mounted && resolvedTheme === "dark";
 
   return (
     <button
@@ -71,11 +65,18 @@ export function ThemeToggle() {
       aria-label="Тёмная тема"
       aria-pressed={dark}
       title={dark ? "Включить светлую тему" : "Включить тёмную тему"}
+      disabled={!mounted}
       className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-ring inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2"
-      onClick={toggleTheme}
+      onClick={() => setTheme(dark ? "light" : "dark")}
     >
       <Moon aria-hidden="true" className="size-4 dark:hidden" />
       <Sun aria-hidden="true" className="hidden size-4 dark:block" />
     </button>
   );
+}
+
+function useMounted() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted;
 }

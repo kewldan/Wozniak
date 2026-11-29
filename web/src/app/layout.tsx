@@ -2,9 +2,13 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Geist } from "next/font/google";
 import Link from "next/link";
-import { ThemeToggle, UtcClock } from "@/components/header-controls";
+import { ThemeProvider } from "next-themes";
+import {
+  TasksNavLink,
+  ThemeToggle,
+  UtcClock,
+} from "@/components/header-controls";
 import { Logo } from "@/components/logo";
-import { themeInitializationScript } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
@@ -21,41 +25,35 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={cn("font-sans", geist.variable)}
       suppressHydrationWarning
     >
-      <head>
-        <script>{themeInitializationScript}</script>
-      </head>
       <body className="min-h-screen">
-        <header className="bg-card border-b">
-          <div className="mx-auto flex min-h-16 max-w-360 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-8">
-            <div className="flex items-center gap-3 sm:gap-5">
-              <Link
-                href="/"
-                className="flex items-center gap-2.5 text-base font-semibold tracking-tight sm:text-lg"
-              >
-                <Logo className="size-9 shrink-0" />
-                Wozniak
-              </Link>
-              <nav
-                aria-label="Основная навигация"
-                className="border-l pl-3 sm:pl-5"
-              >
+        <ThemeProvider attribute="class" storageKey="wozniak-theme">
+          <header className="bg-card border-b">
+            <div className="mx-auto flex min-h-16 max-w-360 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-8">
+              <div className="flex items-center gap-3 sm:gap-5">
                 <Link
                   href="/"
-                  className="inline-flex h-9 items-center rounded-lg bg-blue-100/80 px-2.5 text-sm font-semibold text-blue-950 hover:bg-blue-100 sm:px-3 dark:bg-blue-400/15 dark:text-blue-200 dark:hover:bg-blue-400/25"
+                  className="flex items-center gap-2.5 text-base font-semibold tracking-tight sm:text-lg"
                 >
-                  Задачи
+                  <Logo className="size-9 shrink-0" />
+                  Wozniak
                 </Link>
-              </nav>
+                <nav
+                  aria-label="Основная навигация"
+                  className="border-l pl-3 sm:pl-5"
+                >
+                  <TasksNavLink />
+                </nav>
+              </div>
+              <div className="flex items-center gap-2">
+                <UtcClock />
+                <ThemeToggle />
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <UtcClock />
-              <ThemeToggle />
-            </div>
-          </div>
-        </header>
-        <main className="mx-auto max-w-360 px-4 py-7 sm:px-8 sm:py-10">
-          {children}
-        </main>
+          </header>
+          <main className="mx-auto max-w-360 px-4 py-7 sm:px-8 sm:py-10">
+            {children}
+          </main>
+        </ThemeProvider>
       </body>
     </html>
   );

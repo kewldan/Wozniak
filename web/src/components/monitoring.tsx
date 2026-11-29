@@ -30,12 +30,12 @@ const statuses: Record<
     background: "bg-rose-100/75 dark:bg-rose-400/15",
   },
   finish_overdue: {
-    label: "нет подтверждения завершения в срок",
+    label: "Нет подтверждения завершения в срок",
     text: "text-amber-900 dark:text-amber-200",
     background: "bg-amber-100/75 dark:bg-amber-400/15",
   },
   start_overdue: {
-    label: "нет ожидаемого запуска",
+    label: "Нет ожидаемого запуска",
     text: "text-amber-900 dark:text-amber-200",
     background: "bg-amber-100/75 dark:bg-amber-400/15",
   },
@@ -58,14 +58,7 @@ export function StatusBadge({ state }: { state: State }) {
 
 export function RunStatusText({ state }: { state: RunStatus }) {
   const { label, text } = statuses[state];
-  return (
-    <span
-      className={`font-medium ${text}`}
-      title={state === "finish_overdue" ? label : undefined}
-    >
-      {state === "finish_overdue" ? "Нет подтверждения" : label}
-    </span>
-  );
+  return <span className={`font-medium ${text}`}>{label}</span>;
 }
 
 export function PageMessage({

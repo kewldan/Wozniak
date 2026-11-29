@@ -40,10 +40,10 @@ export default function Home() {
                   Статус
                 </th>
                 <th scope="col" className="w-1/4 px-5 py-3.5 font-semibold">
-                  Последний запуск<span className="sr-only"> (UTC)</span>
+                  Последний запуск (UTC)
                 </th>
                 <th scope="col" className="px-5 py-3.5 font-semibold">
-                  Следующий старт<span className="sr-only"> (UTC)</span>
+                  Следующий старт (UTC)
                 </th>
               </tr>
             </thead>

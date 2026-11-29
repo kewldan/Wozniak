@@ -1,45 +1,26 @@
-const utcTime = new Intl.DateTimeFormat("ru-RU", {
-  dateStyle: "medium",
-  timeStyle: "medium",
-  timeZone: "UTC",
-});
-
-const utcClock = new Intl.DateTimeFormat("ru-RU", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-  timeZone: "UTC",
-});
-
-const utcDay = new Intl.DateTimeFormat("ru-RU", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
-
-const utcDayWithYear = new Intl.DateTimeFormat("ru-RU", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
+import { UTCDate } from "@date-fns/utc";
+import { format } from "date-fns";
+import { ru } from "date-fns/locale/ru";
 
 const seconds = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 
 export function formatUtcClock(date: Date) {
-  return utcClock.format(date);
+  return format(new UTCDate(date.getTime()), "HH:mm", { locale: ru });
 }
 
 export function formatCompactTime(value: string, serverTime: string) {
-  const date = new Date(value);
+  const date = new UTCDate(value);
   const sameYear =
-    date.getUTCFullYear() === new Date(serverTime).getUTCFullYear();
-  const day = (sameYear ? utcDay : utcDayWithYear).format(date);
-  return `${day} · ${formatUtcClock(date)}`;
+    date.getUTCFullYear() === new UTCDate(serverTime).getUTCFullYear();
+  return format(date, sameYear ? "d MMM · HH:mm" : "d MMM yyyy · HH:mm", {
+    locale: ru,
+  });
 }
 
 export function formatTime(value: string | null) {
-  return value === null ? "—" : utcTime.format(new Date(value));
+  return value === null
+    ? "—"
+    : format(new UTCDate(value), "d MMM yyyy 'г.,' HH:mm:ss", { locale: ru });
 }
 
 export function formatDuration(milliseconds: number | null) {
