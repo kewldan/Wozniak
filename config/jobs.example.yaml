@@ -1,0 +1,8 @@
+jobs:
+  - name: nightly-backup
+    schedule: "0 3 * * *"
+    timeout: 2h
+
+  - name: hourly-export
+    schedule: "0 * * * *"
+    timeout: 15m

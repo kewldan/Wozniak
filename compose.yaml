@@ -21,9 +21,17 @@ services:
     restart: unless-stopped
     environment:
       WOZNIAK_DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?sslmode=disable
+      WOZNIAK_HTTP_PORT: "8080"
+      WOZNIAK_INGEST_TOKENS: ${WOZNIAK_INGEST_TOKENS:?set in .env}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/healthz"]
+       interval: 10s
+       timeout: 3s
+       retries: 3
+       start_period: 10s
 
   web:
     build: ./web
