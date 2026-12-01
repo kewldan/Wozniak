@@ -65,7 +65,8 @@ One token for all jobs: there is one machine and one team. Generate it with
 
 For a manual invocation, export both variables in the invoking shell or pass
 them inline. The CLI reads the process environment and does not load dotenv
-files. Missing or blank variables are reported by name and return exit code `1`.
+files. Missing or blank variables are reported by name in stderr. The command
+still runs and its exit code is preserved. The systemd environment file is optional.
 
 Use `jobrun <job-id> -- <command> [args...]`. The job ID follows the same
 format as the jobs configuration above. `jobrun -h` and `jobrun --help` show

@@ -3,11 +3,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/google/uuid"
 )
@@ -39,20 +42,17 @@ type runConfig struct {
 	serverURL string
 	token     string
 	runID     string
+	missing   []string
 }
 
 func prepareRun(inv invocation, getenv func(string) string) (runConfig, error) {
 	// Read the settings the wrapper will use to send events to the server.
 	cfg := runConfig{invocation: inv, serverURL: getenv("WOZNIAK_URL"), token: getenv("WOZNIAK_TOKEN")}
-	var missing []string
 	if strings.TrimSpace(cfg.serverURL) == "" {
-		missing = append(missing, "WOZNIAK_URL")
+		cfg.missing = append(cfg.missing, "WOZNIAK_URL")
 	}
 	if strings.TrimSpace(cfg.token) == "" {
-		missing = append(missing, "WOZNIAK_TOKEN")
-	}
-	if len(missing) > 0 {
-		return runConfig{}, fmt.Errorf("missing environment variables: %s", strings.Join(missing, ", "))
+		cfg.missing = append(cfg.missing, "WOZNIAK_TOKEN")
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -64,10 +64,10 @@ func prepareRun(inv invocation, getenv func(string) string) (runConfig, error) {
 
 func main() {
 	// Skip the program name and use run's result as the process exit code.
-	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr))
 }
 
-func run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+func run(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		if _, err := fmt.Fprint(stdout, usage); err != nil {
 			_, _ = fmt.Fprintf(stderr, "jobrun: write help: %v\n", err)
@@ -86,10 +86,28 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
 		return 1
 	}
-	// The CLI currently stops after preparation. Execution is tracked in #15.
-	if _, err := fmt.Fprintf(stdout, "jobrun: prepared job %q with run ID %s\n", cfg.jobID, cfg.runID); err != nil {
-		_, _ = fmt.Fprintf(stderr, "jobrun: write run information: %v\n", err)
-		return 1
+	// Missing monitoring configuration must not prevent the job from running.
+	if len(cfg.missing) > 0 {
+		_, _ = fmt.Fprintf(stderr, "jobrun: cannot report run %s for %q: missing environment variables: %s\n",
+			cfg.runID, cfg.jobID, strings.Join(cfg.missing, ", "))
 	}
-	return 0
+
+	cmd := exec.Command(cfg.command[0], cfg.command[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	err = cmd.Run()
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			return 128 + int(status.Signal())
+		}
+		return exitErr.ExitCode()
+	}
+	_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+		return 127
+	}
+	return 126
 }

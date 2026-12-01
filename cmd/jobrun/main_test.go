@@ -10,6 +10,21 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestPrepareRunWithoutMonitoring(t *testing.T) {
+	inv := invocation{jobID: "backup", command: []string{"true"}}
+	cfg, err := prepareRun(inv, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := uuid.Parse(cfg.runID)
+	if err != nil || id.Version() != 7 {
+		t.Fatalf("expected UUIDv7, got %q", cfg.runID)
+	}
+	if !reflect.DeepEqual(cfg.invocation, inv) {
+		t.Fatalf("invocation changed: got %#v, want %#v", cfg.invocation, inv)
+	}
+}
+
 func TestParseArgs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -51,15 +66,18 @@ func TestRun(t *testing.T) {
 		{name: "short help", args: []string{"-h"}, stdout: "Usage:"},
 		{name: "long help", args: []string{"--help"}, stdout: "Usage:"},
 		{name: "invalid ID", args: []string{"Backup", "--", "true"}, code: 2, stderr: "invalid job ID"},
-		{name: "missing URL", args: args, token: "test-secret", code: 1, stderr: "missing environment variables: WOZNIAK_URL"},
-		{name: "blank token", args: args, url: "http://localhost", token: " ", code: 1, stderr: "missing environment variables: WOZNIAK_TOKEN"},
-		{name: "missing both", args: args, code: 1, stderr: "missing environment variables: WOZNIAK_URL, WOZNIAK_TOKEN"},
-		{name: "prepared", args: args, url: "http://localhost", token: "test-secret", stdout: "prepared job"},
+		{name: "missing URL", args: args, token: "test-secret", stderr: "missing environment variables: WOZNIAK_URL"},
+		{name: "blank token", args: []string{"backup", "--", "sh", "-c", "read -r line; printf '%s' \"$line\"; exit 3"}, url: "http://localhost", token: " ", code: 3, stdout: "job output", stderr: "missing environment variables: WOZNIAK_TOKEN"},
+		{name: "missing both", args: args, stderr: "missing environment variables: WOZNIAK_URL, WOZNIAK_TOKEN"},
+		{name: "configured", args: args, url: "http://localhost", token: "test-secret"},
+		{name: "command failed", args: []string{"backup", "--", "false"}, url: "http://localhost", token: "test-secret", code: 1},
+		{name: "command not found", args: []string{"backup", "--", "/no-such-wozniak-command"}, url: "http://localhost", token: "test-secret", code: 127, stderr: "no-such-wozniak-command"},
+		{name: "terminated by signal", args: []string{"backup", "--", "sh", "-c", "kill -TERM $$"}, url: "http://localhost", token: "test-secret", code: 143},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := map[string]string{"WOZNIAK_URL": tc.url, "WOZNIAK_TOKEN": tc.token}
 			var stdout, stderr bytes.Buffer
-			if got := run(tc.args, func(key string) string { return env[key] }, &stdout, &stderr); got != tc.code {
+			if got := run(tc.args, func(key string) string { return env[key] }, strings.NewReader("job output\n"), &stdout, &stderr); got != tc.code {
 				t.Fatalf("exit code = %d, want %d; stderr = %q", got, tc.code, stderr.String())
 			}
 			for _, output := range []struct{ got, want string }{
@@ -67,13 +85,6 @@ func TestRun(t *testing.T) {
 			} {
 				if (output.want == "" && output.got != "") || !strings.Contains(output.got, output.want) || strings.Contains(output.got, "test-secret") {
 					t.Errorf("output = %q, want %q without token", output.got, output.want)
-				}
-			}
-			if tc.name == "prepared" {
-				fields := strings.Fields(stdout.String())
-				id, err := uuid.Parse(fields[len(fields)-1])
-				if err != nil || id.Version() != 7 {
-					t.Errorf("expected UUIDv7 in %q", stdout.String())
 				}
 			}
 		})
@@ -87,16 +98,16 @@ func (failingWriter) Write([]byte) (int, error) {
 }
 
 func TestRunWriteErrors(t *testing.T) {
-	getenv := func(string) string { return "configured" }
+	getenv := func(string) string { return "" }
 	for _, tc := range []struct {
 		args []string
 		code int
 	}{
 		{[]string{"-h"}, 1},
-		{[]string{"backup", "--", "true"}, 1},
+		{[]string{"backup", "--", "sh", "-c", "exit 3"}, 3},
 		{nil, 2},
 	} {
-		if got := run(tc.args, getenv, failingWriter{}, failingWriter{}); got != tc.code {
+		if got := run(tc.args, getenv, nil, failingWriter{}, failingWriter{}); got != tc.code {
 			t.Errorf("run(%q) = %d, want %d", tc.args, got, tc.code)
 		}
 	}
