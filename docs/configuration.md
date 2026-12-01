@@ -62,3 +62,12 @@ One token for all jobs: there is one machine and one team. Generate it with
 |----------|---------|
 | `WOZNIAK_URL` | Server URL, for example `http://192.0.2.10:8080` |
 | `WOZNIAK_TOKEN` | Sender token |
+
+For a manual invocation, export both variables in the invoking shell or pass
+them inline. The CLI reads the process environment and does not load dotenv
+files. Missing or blank variables are reported by name and return exit code `1`.
+
+Use `jobrun <job-id> -- <command> [args...]`. The job ID follows the same
+format as the jobs configuration above. `jobrun -h` and `jobrun --help` show
+help. Invalid usage, including an invalid ID, missing separator or missing
+command, returns exit code `2`.
