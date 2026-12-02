@@ -14,3 +14,14 @@ LIMIT sqlc.arg(row_limit);
 -- name: ListLatestRuns :many
 SELECT DISTINCT ON (job_id) * FROM runs
 ORDER BY job_id, first_seen_at DESC, run_id DESC;
+
+-- name: ListStateRuns :many
+SELECT * FROM (
+  (SELECT DISTINCT ON (job_id) * FROM runs
+    ORDER BY job_id, first_seen_at DESC, run_id DESC)
+  UNION
+  (SELECT DISTINCT ON (job_id) * FROM runs
+    ORDER BY job_id,
+      coalesce(start_received_at, finish_received_at) DESC, run_id DESC)
+) AS state_runs
+ORDER BY job_id, first_seen_at, run_id;
