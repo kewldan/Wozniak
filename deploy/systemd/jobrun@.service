@@ -7,6 +7,6 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/wozniak/jobrun.env
+EnvironmentFile=-/etc/wozniak/jobrun.env
 ExecStart=/usr/bin/flock --nonblock /run/lock/wozniak-%i.lock \
   /usr/local/bin/jobrun %i -- /usr/local/lib/wozniak/jobs/%i
