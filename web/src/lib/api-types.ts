@@ -194,12 +194,43 @@ export interface components {
              * @description Command run time measured by jobrun (monotonic clock).
              */
             duration_ms: number;
+            resources?: components["schemas"]["ResourceUsage"];
         } & {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             type: "finish";
+        };
+        /** @description CPU and memory usage of the command (Linux only). */
+        ResourceUsage: {
+            /**
+             * Format: int64
+             * @description User plus system CPU time.
+             */
+            cpu_time_ms: number;
+            /** Format: int64 */
+            peak_rss_bytes: number;
+            sample_interval_ms: number;
+            /** @description Increasing `offset_ms`, non-decreasing `cpu_time_ms`. */
+            samples: components["schemas"]["ResourceSample"][];
+        };
+        ResourceSample: {
+            /**
+             * Format: int64
+             * @description Time since the command started.
+             */
+            offset_ms: number;
+            /**
+             * Format: int64
+             * @description Cumulative CPU time.
+             */
+            cpu_time_ms: number;
+            /**
+             * Format: int64
+             * @description Resident set size at this moment.
+             */
+            rss_bytes: number;
         };
         EventReceipt: {
             run_id: components["schemas"]["RunId"];
@@ -354,7 +385,7 @@ export interface components {
          * @description Stable machine-readable error code.
          * @enum {string}
          */
-        ErrorCode: "invalid_json" | "validation_failed" | "invalid_cursor" | "unauthorized" | "forbidden" | "not_found" | "run_job_mismatch" | "payload_too_large" | "unsupported_media_type" | "unknown_job" | "internal" | "unavailable";
+        ErrorCode: "invalid_json" | "validation_failed" | "invalid_cursor" | "unauthorized" | "not_found" | "run_job_mismatch" | "payload_too_large" | "unsupported_media_type" | "unknown_job" | "internal" | "unavailable";
         /** @description Error response, RFC 9457 problem details. */
         Problem: {
             /**
@@ -404,7 +435,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Missing or unknown sender token. */
+        /** @description Missing or wrong sender token. */
         Unauthorized: {
             headers: {
                 /** @example Bearer */
@@ -418,23 +449,6 @@ export interface components {
                  *       "status": 401,
                  *       "code": "unauthorized",
                  *       "detail": "missing or invalid bearer token"
-                 *     }
-                 */
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description The token is valid but not allowed to report this job. */
-        Forbidden: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                /**
-                 * @example {
-                 *       "title": "Forbidden",
-                 *       "status": 403,
-                 *       "code": "forbidden",
-                 *       "detail": "token is not allowed for job nightly-backup"
                  *     }
                  */
                 "application/problem+json": components["schemas"]["Problem"];
@@ -549,7 +563,6 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
             /** @description The `run_id` already belongs to a different job. */
             409: {
                 headers: {

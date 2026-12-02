@@ -45,6 +45,7 @@ command starts and `finish` after it exits.
 | `exit_code` | — | required | 0–255; `128+N` on signal N, `127` not found, `126` not executable |
 | `duration_ms` | — | required | Run time measured by jobrun with a monotonic clock |
 | `message` | optional | optional | Short note, up to 1024 characters |
+| `resources` | — | optional | CPU and memory usage, see [Resource usage](#resource-usage) |
 
 Deadlines are computed from the server's clock (`received_at`), never from
 `occurred_at`. If the command cannot be started at all, jobrun still sends a
@@ -103,6 +104,25 @@ Content-Type: application/problem+json
   "errors": [{"field": "exit_code", "message": "required for finish events"}]
 }
 ```
+
+### Resource usage
+
+On Linux jobrun may add `resources` to the `finish` event:
+
+```json
+"resources": {
+  "cpu_time_ms": 9120,
+  "peak_rss_bytes": 73400320,
+  "sample_interval_ms": 5000,
+  "samples": [
+    {"offset_ms": 5001, "cpu_time_ms": 2950, "rss_bytes": 41943040},
+    {"offset_ms": 10003, "cpu_time_ms": 6010, "rss_bytes": 73400320}
+  ]
+}
+```
+
+At most 200 samples; `offset_ms` increases, `cpu_time_ms` is cumulative.
+Otherwise the event is rejected with `400`.
 
 ## Delivery rules for jobrun
 

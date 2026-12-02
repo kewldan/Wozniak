@@ -118,6 +118,30 @@ paths:
                   exit_code: 127
                   duration_ms: 0
                   message: 'exec: "backup.sh": executable file not found'
+              finishWithResources:
+                summary: Run finished with resource usage
+                value:
+                  type: finish
+                  job_id: nightly-backup
+                  run_id: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
+                  occurred_at: '2026-11-20T03:00:16.020Z'
+                  host: vm-01
+                  exit_code: 0
+                  duration_ms: 15608
+                  resources:
+                    cpu_time_ms: 9120
+                    peak_rss_bytes: 73400320
+                    sample_interval_ms: 5000
+                    samples:
+                      - offset_ms: 5001
+                        cpu_time_ms: 2950
+                        rss_bytes: 41943040
+                      - offset_ms: 10003
+                        cpu_time_ms: 6010
+                        rss_bytes: 73400320
+                      - offset_ms: 15004
+                        cpu_time_ms: 9100
+                        rss_bytes: 52428800
       responses:
         '201':
           description: Event stored.
@@ -539,6 +563,53 @@ components:
               format: int64
               minimum: 0
               description: Command run time measured by jobrun (monotonic clock).
+            resources:
+              $ref: '#/components/schemas/ResourceUsage'
+
+    ResourceUsage:
+      type: object
+      description: CPU and memory usage of the command (Linux only).
+      required: [cpu_time_ms, peak_rss_bytes, sample_interval_ms, samples]
+      properties:
+        cpu_time_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: User plus system CPU time.
+        peak_rss_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        sample_interval_ms:
+          type: integer
+          minimum: 100
+          maximum: 3600000
+        samples:
+          type: array
+          maxItems: 200
+          description: Increasing `offset_ms`, non-decreasing `cpu_time_ms`.
+          items:
+            $ref: '#/components/schemas/ResourceSample'
+
+    ResourceSample:
+      type: object
+      required: [offset_ms, cpu_time_ms, rss_bytes]
+      properties:
+        offset_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Time since the command started.
+        cpu_time_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Cumulative CPU time.
+        rss_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Resident set size at this moment.
 
     EventReceipt:
       type: object
