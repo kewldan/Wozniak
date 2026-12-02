@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -92,22 +93,34 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 			cfg.runID, cfg.jobID, strings.Join(cfg.missing, ", "))
 	}
 
-	cmd := exec.Command(cfg.command[0], cfg.command[1:]...)
+	return execute(cfg.command, stdin, stdout, stderr).exitCode
+}
+
+type commandResult struct {
+	exitCode int
+	duration time.Duration
+}
+
+func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) commandResult {
+	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	err = cmd.Run()
+	// Keep monitoring and diagnostic time outside the process measurement.
+	started := time.Now()
+	err := cmd.Run()
+	duration := time.Since(started)
 	if err == nil {
-		return 0
+		return commandResult{exitCode: 0, duration: duration}
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			return 128 + int(status.Signal())
+			return commandResult{exitCode: 128 + int(status.Signal()), duration: duration}
 		}
-		return exitErr.ExitCode()
+		return commandResult{exitCode: exitErr.ExitCode(), duration: duration}
 	}
 	_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-		return 127
+		return commandResult{exitCode: 127, duration: duration}
 	}
-	return 126
+	return commandResult{exitCode: 126, duration: duration}
 }
