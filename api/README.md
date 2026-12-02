@@ -15,6 +15,9 @@ unchanged, so the same paths work through the Compose stack
 | `GET`  | `/api/v1/jobs/{job_id}` | panel | One job |
 | `GET`  | `/api/v1/jobs/{job_id}/runs` | panel | Run history, newest first, paginated |
 | `GET`  | `/api/v1/runs/{run_id}` | panel | Run details with both events |
+| `GET`  | `/api/v1/runs/{run_id}/metrics` | panel | CPU and memory of a run over time |
+| `GET`  | `/api/v1/jobs/{job_id}/trend` | panel | Duration and peak usage per finished run |
+| `GET`  | `/api/v1/jobs/{job_id}/stats` | panel | Runs, durations, CPU and memory per hour or day |
 | `GET`  | `/api/v1/health` | Docker, monitoring | Server and database are up |
 
 After every change to the spec, lint it and regenerate the Go code:
@@ -165,6 +168,14 @@ Otherwise the event is rejected with `400`.
   `finish.reported_duration_ms` in the run details.
 
 Read endpoints are open for now; panel sign-in is decided in M3.
+
+### Metrics for charts
+
+- `GET /api/v1/runs/{run_id}/metrics` — CPU and memory samples of a run.
+- `GET /api/v1/jobs/{job_id}/trend?limit=50` — one point per finished run.
+- `GET /api/v1/jobs/{job_id}/stats?bucket=hour|day&from=…&to=…` — UTC buckets.
+
+Samples are kept for 30 days, hourly aggregates for 180 days.
 
 ### States
 
