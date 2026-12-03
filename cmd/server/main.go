@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/kewldan/Wozniak/internal/api"
+	"github.com/kewldan/Wozniak/internal/checker"
 	"github.com/kewldan/Wozniak/internal/config"
 	"github.com/kewldan/Wozniak/internal/store"
 )
@@ -24,6 +25,7 @@ import (
 const (
 	startupTimeout  = 15 * time.Second
 	shutdownTimeout = 10 * time.Second
+	checkInterval   = 15 * time.Second
 )
 
 func main() {
@@ -61,6 +63,17 @@ func run() error {
 		return err
 	}
 	log.Printf("synced %d jobs from %s, removed %d", len(specs), cfg.JobsFile, removed)
+
+	queries := store.New(pool)
+	checkDone := make(chan struct{})
+	go func() {
+		defer close(checkDone)
+		checker.New(queries.JobStatuses, checkInterval, checker.LogChange).Run(ctx)
+	}()
+	defer func() {
+		stop()
+		<-checkDone
+	}()
 
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,

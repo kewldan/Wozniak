@@ -3,12 +3,33 @@ package main
 import (
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+func TestExecuteMeasuresDuration(t *testing.T) {
+	result := execute([]string{"sh", "-c", "sleep 0.05; exit 3"}, nil, io.Discard, io.Discard)
+	if result.exitCode != 3 || result.duration < 50*time.Millisecond {
+		t.Fatalf("got exit %d after %s; want exit 3 after at least 50ms", result.exitCode, result.duration)
+	}
+}
+
+func TestExecuteNonExecutable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "job")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if got := execute([]string{path}, nil, io.Discard, &stderr).exitCode; got != 126 || stderr.Len() == 0 {
+		t.Fatalf("got exit %d, stderr %q; want exit 126 and diagnostic", got, stderr.String())
+	}
+}
 
 func TestPrepareRunWithoutMonitoring(t *testing.T) {
 	inv := invocation{jobID: "backup", command: []string{"true"}}

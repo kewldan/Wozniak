@@ -284,6 +284,7 @@ Inside the Dev Container, from the repository root:
 |------|---------|
 | Build Go binaries into `bin/` | `make build` |
 | Run Go tests | `make test` |
+| Run Go tests with database tests | `WOZNIAK_TEST_DATABASE_URL=$WOZNIAK_DATABASE_URL make test` |
 | Regenerate API code from `api/openapi.yaml` | `make generate-api` |
 | Regenerate database code (sqlc) | `make generate-db` |
 | Regenerate all code | `make generate` |
