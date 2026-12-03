@@ -1,0 +1,267 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/kewldan/Wozniak/internal/apigen"
+	"github.com/kewldan/Wozniak/internal/store"
+)
+
+type fakeRecorder struct {
+	jobErr    error
+	recordErr error
+	inputs    []store.EventInput
+}
+
+func (f *fakeRecorder) RecordEvent(ctx context.Context, in store.EventInput) (store.EventReceipt, error) {
+	if f.jobErr != nil {
+		return store.EventReceipt{}, f.jobErr
+	}
+	if f.recordErr != nil {
+		return store.EventReceipt{}, f.recordErr
+	}
+
+	f.inputs = append(f.inputs, in)
+
+	return store.EventReceipt{RunID: in.RunID, Type: in.Type, ReceivedAt: time.Now().UTC()}, nil
+}
+
+const (
+	testRunID = "019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61"
+
+	startBody = `{
+		"type": "start",
+		"job_id": "nightly-backup",
+		"run_id": "019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61",
+		"occurred_at": "2026-11-20T03:00:00.412Z",
+		"host": "vm-01"
+	}`
+
+	finishBody = `{
+		"type": "finish",
+		"job_id": "nightly-backup",
+		"run_id": "019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61",
+		"occurred_at": "2026-11-20T03:02:41.907Z",
+		"host": "vm-01",
+		"exit_code": 2,
+		"duration_ms": 161495,
+		"message": "pg_dump: connection to server failed"
+	}`
+)
+
+func TestEventStart(t *testing.T) {
+	recorder := &fakeRecorder{}
+
+	rec := postEvent(t, recorder, startBody)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusCreated, rec.Body)
+	}
+
+	var receipt apigen.EventReceipt
+	if err := json.Unmarshal(rec.Body.Bytes(), &receipt); err != nil {
+		t.Fatalf("decode receipt: %v", err)
+	}
+	if uuid.UUID(receipt.RunId).String() != testRunID {
+		t.Errorf("receipt.run_id = %s, want %s", uuid.UUID(receipt.RunId), testRunID)
+	}
+	if string(receipt.Type) != "start" {
+		t.Errorf("receipt.type = %q, want %q", receipt.Type, "start")
+	}
+	if receipt.Duplicate {
+		t.Error("receipt.duplicate = true, want false")
+	}
+
+	if len(recorder.inputs) != 1 {
+		t.Fatalf("recorded %d events, want 1", len(recorder.inputs))
+	}
+
+	input := recorder.inputs[0]
+	if input.Type != "start" {
+		t.Errorf("event type = %q, want start", input.Type)
+	}
+	if input.JobID != "nightly-backup" {
+		t.Errorf("job id = %q", input.JobID)
+	}
+	if input.OccurredAt != time.Date(2026, 11, 20, 3, 0, 0, 412000000, time.UTC) {
+		t.Errorf("occurred_at = %v", input.OccurredAt)
+	}
+	if input.Host == nil || *input.Host != "vm-01" {
+		t.Errorf("host = %v", input.Host)
+	}
+	if input.ExitCode != nil || input.DurationMs != nil {
+		t.Error("start event must not carry finish fields")
+	}
+	if strings.TrimSpace(string(input.Payload)) != strings.TrimSpace(startBody) {
+		t.Errorf("payload = %q, want the raw request body", input.Payload)
+	}
+}
+
+func TestEventFinish(t *testing.T) {
+	recorder := &fakeRecorder{}
+
+	rec := postEvent(t, recorder, finishBody)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusCreated, rec.Body)
+	}
+	if len(recorder.inputs) != 1 {
+		t.Fatalf("recorded %d events, want 1", len(recorder.inputs))
+	}
+
+	input := recorder.inputs[0]
+	if input.Type != "finish" {
+		t.Errorf("event type = %q, want finish", input.Type)
+	}
+	if input.ExitCode == nil || *input.ExitCode != 2 {
+		t.Errorf("exit code = %v, want 2", input.ExitCode)
+	}
+	if input.DurationMs == nil || *input.DurationMs != 161495 {
+		t.Errorf("duration = %v, want 161495", input.DurationMs)
+	}
+	if input.Message == nil || *input.Message != "pg_dump: connection to server failed" {
+		t.Errorf("message = %v", input.Message)
+	}
+}
+
+func TestEventStartAndFinishShareRun(t *testing.T) {
+	recorder := &fakeRecorder{}
+
+	if rec := postEvent(t, recorder, startBody); rec.Code != http.StatusCreated {
+		t.Fatalf("start status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := postEvent(t, recorder, finishBody); rec.Code != http.StatusCreated {
+		t.Fatalf("finish status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	if len(recorder.inputs) != 2 {
+		t.Fatalf("recorded %d events, want 2", len(recorder.inputs))
+	}
+	if recorder.inputs[0].RunID != recorder.inputs[1].RunID {
+		t.Fatalf("runs differ: %s and %s", recorder.inputs[0].RunID, recorder.inputs[1].RunID)
+	}
+	if recorder.inputs[0].Type != "start" || recorder.inputs[1].Type != "finish" {
+		t.Errorf("types = %q, %q", recorder.inputs[0].Type, recorder.inputs[1].Type)
+	}
+}
+
+func TestEventUnknownJob(t *testing.T) {
+	recorder := &fakeRecorder{jobErr: store.ErrJobNotFound}
+
+	rec := postEvent(t, recorder, startBody)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnprocessableEntity)
+	}
+
+	var problem apigen.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if problem.Code != apigen.ErrorCodeUnknownJob {
+		t.Errorf("code = %q, want %q", problem.Code, apigen.ErrorCodeUnknownJob)
+	}
+	if len(recorder.inputs) != 0 {
+		t.Error("unknown job must not be stored")
+	}
+}
+
+func TestEventInvalidJSON(t *testing.T) {
+	rec := postEvent(t, &fakeRecorder{}, `{"type":`)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+
+	var problem apigen.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if problem.Code != apigen.ErrorCodeInvalidJson {
+		t.Errorf("code = %q, want %q", problem.Code, apigen.ErrorCodeInvalidJson)
+	}
+}
+
+func TestEventMissingRunID(t *testing.T) {
+	body := `{"type":"start","job_id":"nightly-backup","occurred_at":"2026-11-20T03:00:00Z"}`
+
+	rec := postEvent(t, &fakeRecorder{}, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+
+	var problem apigen.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if problem.Code != apigen.ErrorCodeValidationFailed {
+		t.Errorf("code = %q, want %q", problem.Code, apigen.ErrorCodeValidationFailed)
+	}
+}
+
+func TestEventBodyTooLarge(t *testing.T) {
+	body := `{"type":"start","job_id":"nightly-backup","message":"` + strings.Repeat("a", maxEventBodyBytes) + `"}`
+
+	rec := postEvent(t, &fakeRecorder{}, body)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusRequestEntityTooLarge)
+	}
+}
+
+func postEvent(t *testing.T, recorder EventRecorder, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	server := New(nil, recorder)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+
+	server.Handler().ServeHTTP(rec, request)
+
+	return rec
+}
+
+func TestEventFinishWithoutExitCode(t *testing.T) {
+	body := `{"type":"finish","job_id":"nightly-backup","run_id":"019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61","occurred_at":"2026-11-20T03:02:41.907Z","duration_ms":161495}`
+	recorder := &fakeRecorder{}
+
+	rec := postEvent(t, recorder, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body)
+	}
+
+	var problem apigen.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if problem.Code != apigen.ErrorCodeValidationFailed {
+		t.Errorf("code = %q, want %q", problem.Code, apigen.ErrorCodeValidationFailed)
+	}
+	if len(recorder.inputs) != 0 {
+		t.Error("a finish without exit_code must not be stored")
+	}
+}
+
+func TestEventFinishWithoutDuration(t *testing.T) {
+	body := `{"type":"finish","job_id":"nightly-backup","run_id":"019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61","occurred_at":"2026-11-20T03:02:41.907Z","exit_code":0}`
+	recorder := &fakeRecorder{}
+
+	rec := postEvent(t, recorder, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body)
+	}
+	if len(recorder.inputs) != 0 {
+		t.Error("a finish without duration_ms must not be stored")
+	}
+}

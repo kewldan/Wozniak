@@ -15,17 +15,19 @@ import (
 const healthTimeout = 2 * time.Second
 
 type Server struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	events EventRecorder
 }
 
-func New(pool *pgxpool.Pool) *Server {
-	return &Server{pool: pool}
+func New(pool *pgxpool.Pool, events EventRecorder) *Server {
+	return &Server{pool: pool, events: events}
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	mux.HandleFunc("GET /api/healthz", s.handleHealth)
+	mux.HandleFunc("POST /api/v1/events", s.handleEvent)
 
 	return mux
 }
