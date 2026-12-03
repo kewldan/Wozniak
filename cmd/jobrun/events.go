@@ -13,15 +13,22 @@ import (
 )
 
 type eventDelivery struct {
-	client *http.Client
+	client   *http.Client
+	attempts int
+	backoff  time.Duration
 }
 
 func defaultEventDelivery() eventDelivery {
-	return eventDelivery{client: &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
+	return eventDelivery{
+		client: &http.Client{
+			Timeout: 5 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
-	}}
+		attempts: 3,
+		backoff:  250 * time.Millisecond,
+	}
 }
 
 func runMonitored(cfg runConfig, stdin io.Reader, stdout, stderr io.Writer, delivery eventDelivery) int {
@@ -68,18 +75,34 @@ func (d eventDelivery) send(cfg runConfig, event any) error {
 		return fmt.Errorf("WOZNIAK_URL must be an HTTP(S) URL without credentials")
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.token)
-	status, err := d.post(req)
-	if err != nil {
-		return err
+	for attempt := 1; ; attempt++ {
+		status, err := d.post(req)
+		if err == nil {
+			switch status {
+			case http.StatusOK, http.StatusCreated:
+				return nil
+			case http.StatusInternalServerError, http.StatusServiceUnavailable:
+				err = fmt.Errorf("HTTP %d", status)
+			default:
+				return fmt.Errorf("HTTP %d", status)
+			}
+		}
+		if attempt >= d.attempts {
+			return fmt.Errorf("after %d attempt(s): %w", attempt, err)
+		}
+		time.Sleep(d.backoff * time.Duration(attempt))
 	}
-	if status != http.StatusOK && status != http.StatusCreated {
-		return fmt.Errorf("HTTP %d", status)
-	}
-	return nil
 }
 
 func (d eventDelivery) post(req *http.Request) (int, error) {
-	resp, err := d.client.Do(req)
+	// Each attempt owns its body. The transport closes it after sending.
+	attempt := req.Clone(req.Context())
+	body, err := req.GetBody()
+	if err != nil {
+		return 0, fmt.Errorf("reopen event body: %w", err)
+	}
+	attempt.Body = body
+	resp, err := d.client.Do(attempt)
 	if err != nil {
 		return 0, fmt.Errorf("post event: %w", err)
 	}
