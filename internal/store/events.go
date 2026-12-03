@@ -98,22 +98,7 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 				Late:               row.Late,
 			})
 		} else {
-			_, err = queries.InsertRun(ctx, InsertRunParams{
-				RunID:              row.RunID,
-				JobID:              row.JobID,
-				FirstSeenAt:        row.FirstSeenAt,
-				StartReceivedAt:    row.StartReceivedAt,
-				StartOccurredAt:    row.StartOccurredAt,
-				StartHost:          row.StartHost,
-				StartMessage:       row.StartMessage,
-				FinishReceivedAt:   row.FinishReceivedAt,
-				FinishOccurredAt:   row.FinishOccurredAt,
-				FinishHost:         row.FinishHost,
-				FinishMessage:      row.FinishMessage,
-				ExitCode:           row.ExitCode,
-				ReportedDurationMs: row.ReportedDurationMs,
-				Late:               row.Late,
-			})
+			_, err = queries.InsertRun(ctx, InsertRunParams(row))
 		}
 		if err != nil {
 			return EventReceipt{}, fmt.Errorf("save run %s: %w", in.RunID, err)
