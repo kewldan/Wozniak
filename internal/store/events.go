@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/kewldan/Wozniak/internal/monitor"
 )
 
 var ErrJobNotFound = errors.New("job not found")
@@ -29,6 +31,7 @@ type EventReceipt struct {
 	RunID      uuid.UUID
 	Type       string
 	ReceivedAt time.Time
+	Duplicate  bool
 }
 
 type EventService struct {
@@ -37,18 +40,6 @@ type EventService struct {
 
 func NewEventService(pool *pgxpool.Pool) *EventService {
 	return &EventService{pool: pool}
-}
-
-func (s *EventService) GetJob(ctx context.Context, id string) (Job, error) {
-	job, err := New(s.pool).GetJob(ctx, id)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return Job{}, ErrJobNotFound
-		}
-		return Job{}, err
-	}
-
-	return job, nil
 }
 
 func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventReceipt, error) {
@@ -64,34 +55,69 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 
 	queries := New(tx)
 
-	switch in.Type {
-	case "start":
-		_, err = queries.UpsertRunStart(ctx, UpsertRunStartParams{
-			RunID:           in.RunID,
-			JobID:           in.JobID,
-			FirstSeenAt:     receivedAt,
-			StartReceivedAt: &receivedAt,
-			StartOccurredAt: &in.OccurredAt,
-			StartHost:       in.Host,
-			StartMessage:    in.Message,
-		})
-	case "finish":
-		_, err = queries.UpsertRunFinish(ctx, UpsertRunFinishParams{
-			RunID:              in.RunID,
-			JobID:              in.JobID,
-			FirstSeenAt:        receivedAt,
-			FinishReceivedAt:   &receivedAt,
-			FinishOccurredAt:   &in.OccurredAt,
-			FinishHost:         in.Host,
-			FinishMessage:      in.Message,
-			ExitCode:           in.ExitCode,
-			ReportedDurationMs: in.DurationMs,
-		})
-	default:
-		return EventReceipt{}, fmt.Errorf("unknown event type %q", in.Type)
-	}
+	job, err := queries.GetJob(ctx, in.JobID)
 	if err != nil {
-		return EventReceipt{}, fmt.Errorf("upsert run: %w", err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return EventReceipt{}, ErrJobNotFound
+		}
+		return EventReceipt{}, fmt.Errorf("get job %q: %w", in.JobID, err)
+	}
+
+	var existing Run
+	found := true
+
+	stored, err := queries.GetRunForUpdate(ctx, in.RunID)
+	switch {
+	case err == nil:
+		existing = stored
+	case errors.Is(err, pgx.ErrNoRows):
+		found = false
+	default:
+		return EventReceipt{}, fmt.Errorf("lock run %s: %w", in.RunID, err)
+	}
+
+	row, applied, err := applyEvent(existing, in, settingsFromJob(job), receivedAt)
+	if err != nil {
+		return EventReceipt{}, err
+	}
+
+	if applied {
+		if found {
+			_, err = queries.UpdateRun(ctx, UpdateRunParams{
+				RunID:              row.RunID,
+				StartReceivedAt:    row.StartReceivedAt,
+				StartOccurredAt:    row.StartOccurredAt,
+				StartHost:          row.StartHost,
+				StartMessage:       row.StartMessage,
+				FinishReceivedAt:   row.FinishReceivedAt,
+				FinishOccurredAt:   row.FinishOccurredAt,
+				FinishHost:         row.FinishHost,
+				FinishMessage:      row.FinishMessage,
+				ExitCode:           row.ExitCode,
+				ReportedDurationMs: row.ReportedDurationMs,
+				Late:               row.Late,
+			})
+		} else {
+			_, err = queries.InsertRun(ctx, InsertRunParams{
+				RunID:              row.RunID,
+				JobID:              row.JobID,
+				FirstSeenAt:        row.FirstSeenAt,
+				StartReceivedAt:    row.StartReceivedAt,
+				StartOccurredAt:    row.StartOccurredAt,
+				StartHost:          row.StartHost,
+				StartMessage:       row.StartMessage,
+				FinishReceivedAt:   row.FinishReceivedAt,
+				FinishOccurredAt:   row.FinishOccurredAt,
+				FinishHost:         row.FinishHost,
+				FinishMessage:      row.FinishMessage,
+				ExitCode:           row.ExitCode,
+				ReportedDurationMs: row.ReportedDurationMs,
+				Late:               row.Late,
+			})
+		}
+		if err != nil {
+			return EventReceipt{}, fmt.Errorf("save run %s: %w", in.RunID, err)
+		}
 	}
 
 	if _, err := queries.InsertEvent(ctx, InsertEventParams{
@@ -99,7 +125,7 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		RunID:      in.RunID,
 		JobID:      in.JobID,
 		Type:       in.Type,
-		Duplicate:  false,
+		Duplicate:  !applied,
 		Payload:    in.Payload,
 	}); err != nil {
 		return EventReceipt{}, fmt.Errorf("insert event: %w", err)
@@ -109,5 +135,78 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		return EventReceipt{}, fmt.Errorf("commit event: %w", err)
 	}
 
-	return EventReceipt{RunID: in.RunID, Type: in.Type, ReceivedAt: receivedAt}, nil
+	return EventReceipt{
+		RunID:      in.RunID,
+		Type:       in.Type,
+		ReceivedAt: receivedAt,
+		Duplicate:  !applied,
+	}, nil
+}
+
+func applyEvent(existing Run, in EventInput, settings monitor.Settings, receivedAt time.Time) (Run, bool, error) {
+	row := existing
+	if row.RunID == uuid.Nil {
+		row = Run{RunID: in.RunID, JobID: in.JobID}
+	}
+
+	run := monitor.Run{
+		ID:          in.RunID,
+		FirstSeenAt: row.FirstSeenAt,
+		Late:        row.Late,
+	}
+	if row.StartReceivedAt != nil {
+		run.StartedAt = *row.StartReceivedAt
+	}
+	if row.FinishReceivedAt != nil {
+		run.FinishedAt = *row.FinishReceivedAt
+	}
+	if row.ExitCode != nil {
+		run.ExitCode = int(*row.ExitCode)
+	}
+
+	var applied bool
+
+	switch in.Type {
+	case "start":
+		applied = run.ApplyStart(receivedAt)
+	case "finish":
+		if in.ExitCode == nil || in.DurationMs == nil {
+			return Run{}, false, errors.New("finish event without exit code or duration")
+		}
+		applied = run.ApplyFinish(settings, receivedAt, int(*in.ExitCode))
+	default:
+		return Run{}, false, fmt.Errorf("unknown event type %q", in.Type)
+	}
+
+	if !applied {
+		return row, false, nil
+	}
+
+	row.FirstSeenAt = run.FirstSeenAt
+	row.Late = run.Late
+
+	switch in.Type {
+	case "start":
+		row.StartReceivedAt = &receivedAt
+		row.StartOccurredAt = &in.OccurredAt
+		row.StartHost = in.Host
+		row.StartMessage = in.Message
+	case "finish":
+		row.FinishReceivedAt = &receivedAt
+		row.FinishOccurredAt = &in.OccurredAt
+		row.FinishHost = in.Host
+		row.FinishMessage = in.Message
+		row.ExitCode = in.ExitCode
+		row.ReportedDurationMs = in.DurationMs
+	}
+
+	return row, true, nil
+}
+
+func settingsFromJob(job Job) monitor.Settings {
+	return monitor.Settings{
+		StartInterval: time.Duration(job.StartIntervalSeconds) * time.Second,
+		MaxDuration:   time.Duration(job.MaxDurationSeconds) * time.Second,
+		StartGrace:    time.Duration(job.StartGraceSeconds) * time.Second,
+	}
 }

@@ -12,6 +12,32 @@ import (
 	"github.com/google/uuid"
 )
 
+const getRunForUpdate = `-- name: GetRunForUpdate :one
+SELECT run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs WHERE run_id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetRunForUpdate(ctx context.Context, runID uuid.UUID) (Run, error) {
+	row := q.db.QueryRow(ctx, getRunForUpdate, runID)
+	var i Run
+	err := row.Scan(
+		&i.RunID,
+		&i.JobID,
+		&i.FirstSeenAt,
+		&i.StartReceivedAt,
+		&i.StartOccurredAt,
+		&i.StartHost,
+		&i.StartMessage,
+		&i.FinishReceivedAt,
+		&i.FinishOccurredAt,
+		&i.FinishHost,
+		&i.FinishMessage,
+		&i.ExitCode,
+		&i.ReportedDurationMs,
+		&i.Late,
+	)
+	return i, err
+}
+
 const insertEvent = `-- name: InsertEvent :one
 INSERT INTO events (received_at, run_id, job_id, type, duplicate, payload)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -48,45 +74,49 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event
 	return i, err
 }
 
-const upsertRunFinish = `-- name: UpsertRunFinish :one
+const insertRun = `-- name: InsertRun :one
 INSERT INTO runs (
   run_id, job_id, first_seen_at,
+  start_received_at, start_occurred_at, start_host, start_message,
   finish_received_at, finish_occurred_at, finish_host, finish_message,
-  exit_code, reported_duration_ms
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (run_id) DO UPDATE SET
-  finish_received_at = COALESCE(runs.finish_received_at, excluded.finish_received_at),
-  finish_occurred_at = COALESCE(runs.finish_occurred_at, excluded.finish_occurred_at),
-  finish_host = COALESCE(runs.finish_host, excluded.finish_host),
-  finish_message = COALESCE(runs.finish_message, excluded.finish_message),
-  exit_code = COALESCE(runs.exit_code, excluded.exit_code),
-  reported_duration_ms = COALESCE(runs.reported_duration_ms, excluded.reported_duration_ms)
+  exit_code, reported_duration_ms, late
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late
 `
 
-type UpsertRunFinishParams struct {
+type InsertRunParams struct {
 	RunID              uuid.UUID  `json:"run_id"`
 	JobID              string     `json:"job_id"`
 	FirstSeenAt        time.Time  `json:"first_seen_at"`
+	StartReceivedAt    *time.Time `json:"start_received_at"`
+	StartOccurredAt    *time.Time `json:"start_occurred_at"`
+	StartHost          *string    `json:"start_host"`
+	StartMessage       *string    `json:"start_message"`
 	FinishReceivedAt   *time.Time `json:"finish_received_at"`
 	FinishOccurredAt   *time.Time `json:"finish_occurred_at"`
 	FinishHost         *string    `json:"finish_host"`
 	FinishMessage      *string    `json:"finish_message"`
 	ExitCode           *int16     `json:"exit_code"`
 	ReportedDurationMs *int64     `json:"reported_duration_ms"`
+	Late               bool       `json:"late"`
 }
 
-func (q *Queries) UpsertRunFinish(ctx context.Context, arg UpsertRunFinishParams) (Run, error) {
-	row := q.db.QueryRow(ctx, upsertRunFinish,
+func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, error) {
+	row := q.db.QueryRow(ctx, insertRun,
 		arg.RunID,
 		arg.JobID,
 		arg.FirstSeenAt,
+		arg.StartReceivedAt,
+		arg.StartOccurredAt,
+		arg.StartHost,
+		arg.StartMessage,
 		arg.FinishReceivedAt,
 		arg.FinishOccurredAt,
 		arg.FinishHost,
 		arg.FinishMessage,
 		arg.ExitCode,
 		arg.ReportedDurationMs,
+		arg.Late,
 	)
 	var i Run
 	err := row.Scan(
@@ -108,38 +138,52 @@ func (q *Queries) UpsertRunFinish(ctx context.Context, arg UpsertRunFinishParams
 	return i, err
 }
 
-const upsertRunStart = `-- name: UpsertRunStart :one
-INSERT INTO runs (
-  run_id, job_id, first_seen_at,
-  start_received_at, start_occurred_at, start_host, start_message
-) VALUES ($1, $2, $3, $4, $5, $6, $7)
-ON CONFLICT (run_id) DO UPDATE SET
-  start_received_at = COALESCE(runs.start_received_at, excluded.start_received_at),
-  start_occurred_at = COALESCE(runs.start_occurred_at, excluded.start_occurred_at),
-  start_host = COALESCE(runs.start_host, excluded.start_host),
-  start_message = COALESCE(runs.start_message, excluded.start_message)
+const updateRun = `-- name: UpdateRun :one
+UPDATE runs SET
+  start_received_at = $2,
+  start_occurred_at = $3,
+  start_host = $4,
+  start_message = $5,
+  finish_received_at = $6,
+  finish_occurred_at = $7,
+  finish_host = $8,
+  finish_message = $9,
+  exit_code = $10,
+  reported_duration_ms = $11,
+  late = $12
+WHERE run_id = $1
 RETURNING run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late
 `
 
-type UpsertRunStartParams struct {
-	RunID           uuid.UUID  `json:"run_id"`
-	JobID           string     `json:"job_id"`
-	FirstSeenAt     time.Time  `json:"first_seen_at"`
-	StartReceivedAt *time.Time `json:"start_received_at"`
-	StartOccurredAt *time.Time `json:"start_occurred_at"`
-	StartHost       *string    `json:"start_host"`
-	StartMessage    *string    `json:"start_message"`
+type UpdateRunParams struct {
+	RunID              uuid.UUID  `json:"run_id"`
+	StartReceivedAt    *time.Time `json:"start_received_at"`
+	StartOccurredAt    *time.Time `json:"start_occurred_at"`
+	StartHost          *string    `json:"start_host"`
+	StartMessage       *string    `json:"start_message"`
+	FinishReceivedAt   *time.Time `json:"finish_received_at"`
+	FinishOccurredAt   *time.Time `json:"finish_occurred_at"`
+	FinishHost         *string    `json:"finish_host"`
+	FinishMessage      *string    `json:"finish_message"`
+	ExitCode           *int16     `json:"exit_code"`
+	ReportedDurationMs *int64     `json:"reported_duration_ms"`
+	Late               bool       `json:"late"`
 }
 
-func (q *Queries) UpsertRunStart(ctx context.Context, arg UpsertRunStartParams) (Run, error) {
-	row := q.db.QueryRow(ctx, upsertRunStart,
+func (q *Queries) UpdateRun(ctx context.Context, arg UpdateRunParams) (Run, error) {
+	row := q.db.QueryRow(ctx, updateRun,
 		arg.RunID,
-		arg.JobID,
-		arg.FirstSeenAt,
 		arg.StartReceivedAt,
 		arg.StartOccurredAt,
 		arg.StartHost,
 		arg.StartMessage,
+		arg.FinishReceivedAt,
+		arg.FinishOccurredAt,
+		arg.FinishHost,
+		arg.FinishMessage,
+		arg.ExitCode,
+		arg.ReportedDurationMs,
+		arg.Late,
 	)
 	var i Run
 	err := row.Scan(

@@ -26,7 +26,6 @@ const (
 var jobIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type EventRecorder interface {
-	GetJob(ctx context.Context, id string) (store.Job, error)
 	RecordEvent(ctx context.Context, in store.EventInput) (store.EventReceipt, error)
 }
 
@@ -55,18 +54,12 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 
-	if _, err := s.events.GetJob(ctx, input.JobID); err != nil {
+	receipt, err := s.events.RecordEvent(ctx, input)
+	if err != nil {
 		if errors.Is(err, store.ErrJobNotFound) {
 			writeProblem(w, http.StatusUnprocessableEntity, newProblem("Unknown job", http.StatusUnprocessableEntity, apigen.ErrorCodeUnknownJob, "job "+input.JobID+" is not configured"))
 			return
 		}
-		log.Printf("event: lookup job %q: %v", input.JobID, err)
-		writeProblem(w, http.StatusInternalServerError, newProblem("Internal server error", http.StatusInternalServerError, apigen.ErrorCodeInternal, ""))
-		return
-	}
-
-	receipt, err := s.events.RecordEvent(ctx, input)
-	if err != nil {
 		log.Printf("event: record %s for run %s: %v", input.Type, input.RunID, err)
 		writeProblem(w, http.StatusInternalServerError, newProblem("Internal server error", http.StatusInternalServerError, apigen.ErrorCodeInternal, ""))
 		return
@@ -76,7 +69,7 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		RunId:      apigen.RunId(receipt.RunID),
 		Type:       apigen.EventReceiptType(receipt.Type),
 		ReceivedAt: receipt.ReceivedAt,
-		Duplicate:  false,
+		Duplicate:  receipt.Duplicate,
 	})
 }
 
@@ -114,15 +107,28 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 		if err := validateEventBase(finish.RunId, finish.JobId, finish.OccurredAt, finish.Host, finish.Message); err != nil {
 			return store.EventInput{}, err
 		}
-		if finish.ExitCode < 0 || finish.ExitCode > 255 {
+		var present struct {
+			ExitCode   *int   `json:"exit_code"`
+			DurationMs *int64 `json:"duration_ms"`
+		}
+		if err := json.Unmarshal(payload, &present); err != nil {
+			return store.EventInput{}, errors.New("exit_code and duration_ms must be numbers")
+		}
+		if present.ExitCode == nil {
+			return store.EventInput{}, errors.New("exit_code is required for finish events")
+		}
+		if present.DurationMs == nil {
+			return store.EventInput{}, errors.New("duration_ms is required for finish events")
+		}
+		if *present.ExitCode < 0 || *present.ExitCode > 255 {
 			return store.EventInput{}, errors.New("exit_code must be between 0 and 255")
 		}
-		if finish.DurationMs < 0 {
+		if *present.DurationMs < 0 {
 			return store.EventInput{}, errors.New("duration_ms must not be negative")
 		}
 
-		exitCode := int16(finish.ExitCode)
-		durationMs := finish.DurationMs
+		exitCode := int16(*present.ExitCode)
+		durationMs := *present.DurationMs
 
 		return store.EventInput{
 			RunID:      uuid.UUID(finish.RunId),

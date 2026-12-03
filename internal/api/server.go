@@ -15,7 +15,7 @@ import (
 const healthTimeout = 2 * time.Second
 
 type Server struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
 	events EventRecorder
 }
 

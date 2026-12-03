@@ -21,15 +21,10 @@ type fakeRecorder struct {
 	inputs    []store.EventInput
 }
 
-func (f *fakeRecorder) GetJob(ctx context.Context, id string) (store.Job, error) {
-	if f.jobErr != nil {
-		return store.Job{}, f.jobErr
-	}
-
-	return store.Job{ID: id}, nil
-}
-
 func (f *fakeRecorder) RecordEvent(ctx context.Context, in store.EventInput) (store.EventReceipt, error) {
+	if f.jobErr != nil {
+		return store.EventReceipt{}, f.jobErr
+	}
 	if f.recordErr != nil {
 		return store.EventReceipt{}, f.recordErr
 	}
@@ -233,4 +228,40 @@ func postEvent(t *testing.T, recorder EventRecorder, body string) *httptest.Resp
 	server.Handler().ServeHTTP(rec, request)
 
 	return rec
+}
+
+func TestEventFinishWithoutExitCode(t *testing.T) {
+	body := `{"type":"finish","job_id":"nightly-backup","run_id":"019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61","occurred_at":"2026-11-20T03:02:41.907Z","duration_ms":161495}`
+	recorder := &fakeRecorder{}
+
+	rec := postEvent(t, recorder, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body)
+	}
+
+	var problem apigen.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if problem.Code != apigen.ErrorCodeValidationFailed {
+		t.Errorf("code = %q, want %q", problem.Code, apigen.ErrorCodeValidationFailed)
+	}
+	if len(recorder.inputs) != 0 {
+		t.Error("a finish without exit_code must not be stored")
+	}
+}
+
+func TestEventFinishWithoutDuration(t *testing.T) {
+	body := `{"type":"finish","job_id":"nightly-backup","run_id":"019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61","occurred_at":"2026-11-20T03:02:41.907Z","exit_code":0}`
+	recorder := &fakeRecorder{}
+
+	rec := postEvent(t, recorder, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body)
+	}
+	if len(recorder.inputs) != 0 {
+		t.Error("a finish without duration_ms must not be stored")
+	}
 }
