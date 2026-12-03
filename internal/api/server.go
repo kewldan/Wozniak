@@ -10,17 +10,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kewldan/Wozniak/internal/apigen"
+	"github.com/kewldan/Wozniak/internal/store"
 )
 
 const healthTimeout = 2 * time.Second
 
 type Server struct {
-	pool   *pgxpool.Pool
-	events EventRecorder
+	pool    *pgxpool.Pool
+	events  EventRecorder
+	metrics MetricsReader
 }
 
 func New(pool *pgxpool.Pool, events EventRecorder) *Server {
-	return &Server{pool: pool, events: events}
+	return &Server{pool: pool, events: events, metrics: store.New(pool)}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -28,6 +30,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	mux.HandleFunc("GET /api/healthz", s.handleHealth)
 	mux.HandleFunc("POST /api/v1/events", s.handleEvent)
+	mux.HandleFunc("GET /api/v1/runs/{run_id}/metrics", s.handleRunMetrics)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}/trend", s.handleJobTrend)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}/stats", s.handleJobStats)
 
 	return mux
 }
