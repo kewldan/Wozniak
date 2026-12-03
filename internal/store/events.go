@@ -24,6 +24,7 @@ type EventInput struct {
 	Message    *string
 	ExitCode   *int16
 	DurationMs *int64
+	Resources  *ResourceUsage
 	Payload    []byte
 }
 
@@ -102,6 +103,11 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		}
 		if err != nil {
 			return EventReceipt{}, fmt.Errorf("save run %s: %w", in.RunID, err)
+		}
+		if in.Type == "finish" && in.Resources != nil {
+			if err := saveResources(ctx, queries, row, in.Resources); err != nil {
+				return EventReceipt{}, fmt.Errorf("save resources of run %s: %w", in.RunID, err)
+			}
 		}
 	}
 
