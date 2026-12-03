@@ -10,6 +10,7 @@ services:
       traefik.http.routers.wozniak.rule: Host(`${WOZNIAK_DOMAIN:?set in .env}`)
       traefik.http.routers.wozniak.tls: "true"
       traefik.http.routers.wozniak.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
+      traefik.http.routers.wozniak.tls.domains[0].main: ${WOZNIAK_DOMAIN:?set in .env}
       traefik.http.services.wozniak.loadbalancer.server.port: "80"
 
 networks:
