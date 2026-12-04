@@ -3,14 +3,14 @@ package main
 import (
 	"bytes"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 func TestExecuteMeasuresDuration(t *testing.T) {
@@ -37,8 +37,7 @@ func TestPrepareRunWithoutMonitoring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := uuid.Parse(cfg.runID)
-	if err != nil || id.Version() != 7 {
+	if cfg.runID.Version() != 7 {
 		t.Fatalf("expected UUIDv7, got %q", cfg.runID)
 	}
 	if !reflect.DeepEqual(cfg.invocation, inv) {
@@ -76,6 +75,10 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
 	args := []string{"backup", "--", "true"}
 	for _, tc := range []struct {
 		name           string
@@ -96,9 +99,13 @@ func TestRun(t *testing.T) {
 		{name: "terminated by signal", args: []string{"backup", "--", "sh", "-c", "kill -TERM $$"}, url: "http://localhost", token: "test-secret", code: 143},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := map[string]string{"WOZNIAK_URL": tc.url, "WOZNIAK_TOKEN": tc.token}
+			serverURL := tc.url
+			if serverURL != "" {
+				serverURL = server.URL
+			}
+			env := map[string]string{"WOZNIAK_URL": serverURL, "WOZNIAK_TOKEN": tc.token}
 			var stdout, stderr bytes.Buffer
-			if got := run(tc.args, func(key string) string { return env[key] }, strings.NewReader("job output\n"), &stdout, &stderr); got != tc.code {
+			if got := run(tc.args, func(key string) string { return env[key] }, strings.NewReader("job output\n"), &stdout, &stderr, defaultEventDelivery()); got != tc.code {
 				t.Fatalf("exit code = %d, want %d; stderr = %q", got, tc.code, stderr.String())
 			}
 			for _, output := range []struct{ got, want string }{
@@ -128,7 +135,7 @@ func TestRunWriteErrors(t *testing.T) {
 		{[]string{"backup", "--", "sh", "-c", "exit 3"}, 3},
 		{nil, 2},
 	} {
-		if got := run(tc.args, getenv, nil, failingWriter{}, failingWriter{}); got != tc.code {
+		if got := run(tc.args, getenv, nil, failingWriter{}, failingWriter{}, defaultEventDelivery()); got != tc.code {
 			t.Errorf("run(%q) = %d, want %d", tc.args, got, tc.code)
 		}
 	}
