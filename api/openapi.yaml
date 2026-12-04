@@ -48,6 +48,8 @@ tags:
     description: Jobs and their current state.
   - name: runs
     description: Run history and run details.
+  - name: metrics
+    description: Resource usage of runs and duration trends for charts.
   - name: service
     description: Service endpoints.
 
@@ -118,6 +120,30 @@ paths:
                   exit_code: 127
                   duration_ms: 0
                   message: 'exec: "backup.sh": executable file not found'
+              finishWithResources:
+                summary: Run finished with resource usage
+                value:
+                  type: finish
+                  job_id: nightly-backup
+                  run_id: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
+                  occurred_at: '2026-11-20T03:00:16.020Z'
+                  host: vm-01
+                  exit_code: 0
+                  duration_ms: 15608
+                  resources:
+                    cpu_time_ms: 9120
+                    peak_rss_bytes: 73400320
+                    sample_interval_ms: 5000
+                    samples:
+                      - offset_ms: 5001
+                        cpu_time_ms: 2950
+                        rss_bytes: 41943040
+                      - offset_ms: 10003
+                        cpu_time_ms: 6010
+                        rss_bytes: 73400320
+                      - offset_ms: 15004
+                        cpu_time_ms: 9100
+                        rss_bytes: 52428800
       responses:
         '201':
           description: Event stored.
@@ -411,6 +437,160 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/runs/{run_id}/metrics:
+    get:
+      tags: [metrics]
+      operationId: getRunMetrics
+      summary: Get CPU and memory usage of one run over time
+      description: Without resource data the totals are `null` and `samples` is empty.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RunId'
+      responses:
+        '200':
+          description: Resource usage of the run.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunMetrics'
+              example:
+                run_id: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
+                job_id: nightly-backup
+                cpu_time_ms: 9120
+                peak_rss_bytes: 73400320
+                sample_interval_ms: 5000
+                samples:
+                  - at: '2026-11-20T03:00:05.531Z'
+                    offset_ms: 5001
+                    cpu_percent: 58.99
+                    rss_bytes: 41943040
+                  - at: '2026-11-20T03:00:10.533Z'
+                    offset_ms: 10003
+                    cpu_percent: 61.18
+                    rss_bytes: 73400320
+                  - at: '2026-11-20T03:00:15.534Z'
+                    offset_ms: 15004
+                    cpu_percent: 61.79
+                    rss_bytes: 52428800
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/jobs/{job_id}/trend:
+    get:
+      tags: [metrics]
+      operationId: getJobTrend
+      summary: Duration and peak usage of the latest finished runs
+      description: One point per finished run, oldest first.
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: limit
+          in: query
+          description: Number of latest finished runs.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: Trend points.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobTrend'
+              example:
+                job_id: nightly-backup
+                items:
+                  - run_id: 019a9c8a-2b11-7f05-8d3a-c1e47b90f2d8
+                    finished_at: '2026-11-19T03:41:12.300Z'
+                    status: succeeded
+                    late: true
+                    exit_code: 0
+                    duration_ms: 2471790
+                    cpu_time_ms: null
+                    avg_cpu_percent: null
+                    peak_rss_bytes: null
+                  - run_id: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
+                    finished_at: '2026-11-20T03:00:16.130Z'
+                    status: succeeded
+                    late: false
+                    exit_code: 0
+                    duration_ms: 15608
+                    cpu_time_ms: 9120
+                    avg_cpu_percent: 58.43
+                    peak_rss_bytes: 73400320
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/jobs/{job_id}/stats:
+    get:
+      tags: [metrics]
+      operationId: getJobStats
+      summary: Run counts, duration and resource usage per hour or day
+      description: |
+        UTC buckets over `[from, to)`, empty ones omitted. Default range: 48
+        hours for `hour`, 30 days for `day`; maximum 31 and 400 days.
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: bucket
+          in: query
+          schema:
+            $ref: '#/components/schemas/StatsBucketSize'
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Buckets in ascending order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobStats'
+              example:
+                job_id: nightly-backup
+                bucket: day
+                from: '2026-11-19T00:00:00.000Z'
+                to: '2026-11-21T00:00:00.000Z'
+                items:
+                  - bucket_start: '2026-11-19T00:00:00.000Z'
+                    runs: 1
+                    failed: 0
+                    late: 1
+                    avg_duration_ms: 2471790
+                    max_duration_ms: 2471790
+                    avg_cpu_percent: null
+                    max_rss_bytes: null
+                  - bucket_start: '2026-11-20T00:00:00.000Z'
+                    runs: 1
+                    failed: 0
+                    late: 0
+                    avg_duration_ms: 15608
+                    max_duration_ms: 15608
+                    avg_cpu_percent: 60.65
+                    max_rss_bytes: 73400320
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/health:
     get:
       tags: [service]
@@ -539,6 +719,53 @@ components:
               format: int64
               minimum: 0
               description: Command run time measured by jobrun (monotonic clock).
+            resources:
+              $ref: '#/components/schemas/ResourceUsage'
+
+    ResourceUsage:
+      type: object
+      description: CPU and memory usage of the command (Linux only).
+      required: [cpu_time_ms, peak_rss_bytes, sample_interval_ms, samples]
+      properties:
+        cpu_time_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: User plus system CPU time.
+        peak_rss_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        sample_interval_ms:
+          type: integer
+          minimum: 100
+          maximum: 3600000
+        samples:
+          type: array
+          maxItems: 200
+          description: Increasing `offset_ms`, non-decreasing `cpu_time_ms`.
+          items:
+            $ref: '#/components/schemas/ResourceSample'
+
+    ResourceSample:
+      type: object
+      required: [offset_ms, cpu_time_ms, rss_bytes]
+      properties:
+        offset_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Time since the command started.
+        cpu_time_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Cumulative CPU time.
+        rss_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Resident set size at this moment.
 
     EventReceipt:
       type: object
@@ -776,6 +1003,179 @@ components:
         next_cursor:
           type: [string, 'null']
           description: Cursor for the next page; `null` on the last page.
+
+    RunMetrics:
+      type: object
+      required:
+        - run_id
+        - job_id
+        - cpu_time_ms
+        - peak_rss_bytes
+        - sample_interval_ms
+        - samples
+      properties:
+        run_id:
+          $ref: '#/components/schemas/RunId'
+        job_id:
+          $ref: '#/components/schemas/JobId'
+        cpu_time_ms:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        peak_rss_bytes:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        sample_interval_ms:
+          type: [integer, 'null']
+          minimum: 100
+        samples:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetricSample'
+
+    MetricSample:
+      type: object
+      required: [at, offset_ms, cpu_percent, rss_bytes]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: Server time of the sample.
+        offset_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Time since the command started.
+        cpu_percent:
+          type: number
+          format: double
+          minimum: 0
+          description: Since the previous sample, percent of one core.
+        rss_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+
+    TrendPoint:
+      type: object
+      required:
+        - run_id
+        - finished_at
+        - status
+        - late
+        - exit_code
+        - duration_ms
+        - cpu_time_ms
+        - avg_cpu_percent
+        - peak_rss_bytes
+      properties:
+        run_id:
+          $ref: '#/components/schemas/RunId'
+        finished_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [succeeded, failed]
+        late:
+          type: boolean
+        exit_code:
+          type: integer
+          minimum: 0
+          maximum: 255
+        duration_ms:
+          type: integer
+          format: int64
+          minimum: 0
+        cpu_time_ms:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        avg_cpu_percent:
+          type: [number, 'null']
+          format: double
+          minimum: 0
+        peak_rss_bytes:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+
+    JobTrend:
+      type: object
+      required: [job_id, items]
+      properties:
+        job_id:
+          $ref: '#/components/schemas/JobId'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrendPoint'
+
+    StatsBucketSize:
+      type: string
+      enum: [hour, day]
+      default: hour
+
+    StatsBucket:
+      type: object
+      required:
+        - bucket_start
+        - runs
+        - failed
+        - late
+        - avg_duration_ms
+        - max_duration_ms
+        - avg_cpu_percent
+        - max_rss_bytes
+      properties:
+        bucket_start:
+          type: string
+          format: date-time
+        runs:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        late:
+          type: integer
+          minimum: 0
+        avg_duration_ms:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        max_duration_ms:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        avg_cpu_percent:
+          type: [number, 'null']
+          format: double
+          minimum: 0
+        max_rss_bytes:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+
+    JobStats:
+      type: object
+      required: [job_id, bucket, from, to, items]
+      properties:
+        job_id:
+          $ref: '#/components/schemas/JobId'
+        bucket:
+          $ref: '#/components/schemas/StatsBucketSize'
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatsBucket'
 
     Health:
       type: object
