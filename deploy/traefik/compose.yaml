@@ -1,0 +1,19 @@
+services:
+  nginx:
+    ports: !reset []
+    networks:
+      - default
+      - traefik
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-virtual-hosts}
+      traefik.http.routers.wozniak.rule: Host(`${WOZNIAK_DOMAIN:?set in .env}`)
+      traefik.http.routers.wozniak.tls: "true"
+      traefik.http.routers.wozniak.tls.certresolver: ${TRAEFIK_CERT_RESOLVER:-myresolver}
+      traefik.http.routers.wozniak.tls.domains[0].main: ${WOZNIAK_DOMAIN:?set in .env}
+      traefik.http.services.wozniak.loadbalancer.server.port: "80"
+
+networks:
+  traefik:
+    name: ${TRAEFIK_NETWORK:-virtual-hosts}
+    external: true
