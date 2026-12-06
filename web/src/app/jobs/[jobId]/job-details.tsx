@@ -8,7 +8,7 @@ import {
   StatusBadge,
 } from "@/components/monitoring";
 import { Button } from "@/components/ui/button";
-import { useJob, useJobRuns, useRun } from "@/lib/api-hooks";
+import { useJob, useJobRuns } from "@/lib/api-hooks";
 import {
   formatInterval,
   formatRunDuration,
@@ -150,7 +150,7 @@ function RunHistory({ jobId }: { jobId: string }) {
                     {run.exit_code ?? "—"}
                   </td>
                   <td className="text-muted-foreground w-1/4 min-w-40 px-5 py-4 wrap-anywhere">
-                    <RunMessage runId={run.run_id} />
+                    {run.message || "—"}
                   </td>
                 </tr>
               ))}
@@ -189,12 +189,4 @@ function RunHistory({ jobId }: { jobId: string }) {
       )}
     </section>
   );
-}
-
-function RunMessage({ runId }: { runId: string }) {
-  const { data, error } = useRun(runId);
-  if (data) {
-    return data.finish?.message || data.start?.message || "—";
-  }
-  return error ? "Не удалось загрузить" : "Загрузка…";
 }

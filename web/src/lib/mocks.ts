@@ -12,6 +12,7 @@ const nightlyBackup: Schemas["Run"] = {
   finish_due_at: "2026-11-20T03:30:00.530Z",
   duration_ms: 161495,
   exit_code: 0,
+  message: null,
 };
 
 const previousBackup: Schemas["Run"] = {
@@ -24,6 +25,7 @@ const previousBackup: Schemas["Run"] = {
   finish_due_at: "2026-11-19T03:30:00.480Z",
   duration_ms: 2471790,
   exit_code: 0,
+  message: null,
 };
 
 const olderBackups: Schemas["Run"][] = Array.from({ length: 9 }, (_, index) => {
@@ -39,6 +41,7 @@ const olderBackups: Schemas["Run"][] = Array.from({ length: 9 }, (_, index) => {
     finish_due_at: new Date(startedAt + 1_800_000).toISOString(),
     duration_ms: 120_000,
     exit_code: 0,
+    message: null,
   };
 });
 
@@ -52,6 +55,7 @@ const backupWithoutStart: Schemas["RunDetail"] = {
   finish_due_at: null,
   duration_ms: null,
   exit_code: 0,
+  message: "Резервная копия сохранена",
   start: null,
   finish: {
     occurred_at: "2026-11-09T03:02:00.000Z",
@@ -72,6 +76,7 @@ const reportExport: Schemas["Run"] = {
   finish_due_at: "2026-11-20T10:15:00.000Z",
   duration_ms: 3180,
   exit_code: 1,
+  message: "Не удалось записать отчёт",
 };
 
 const cacheRefresh: Schemas["Run"] = {
@@ -84,6 +89,7 @@ const cacheRefresh: Schemas["Run"] = {
   finish_due_at: "2026-11-20T12:03:00.000Z",
   duration_ms: null,
   exit_code: null,
+  message: null,
 };
 
 const dataSync: Schemas["Run"] = {
@@ -96,6 +102,7 @@ const dataSync: Schemas["Run"] = {
   finish_due_at: "2026-11-20T11:47:00.000Z",
   duration_ms: 12000,
   exit_code: 2,
+  message: null,
 };
 
 const snapshotUpload: Schemas["Run"] = {
@@ -108,6 +115,7 @@ const snapshotUpload: Schemas["Run"] = {
   finish_due_at: "2026-11-20T11:41:00.000Z",
   duration_ms: null,
   exit_code: null,
+  message: null,
 };
 
 export const mockJobs: Schemas["JobList"] = {
@@ -227,10 +235,7 @@ export const mockRuns: Schemas["RunDetail"][] = [
             occurred_at: run.finished_at,
             received_at: run.finished_at,
             host: "vm-01",
-            message:
-              run.run_id === reportExport.run_id
-                ? "Не удалось записать отчёт"
-                : null,
+            message: run.message,
             reported_duration_ms: run.duration_ms,
           }
         : null,
