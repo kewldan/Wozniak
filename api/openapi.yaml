@@ -234,6 +234,7 @@ paths:
                       finish_due_at: '2026-11-20T03:30:00.530Z'
                       duration_ms: 161495
                       exit_code: 0
+                      message: null
                   - id: report-export
                     name: Hourly report export
                     state: start_overdue
@@ -254,6 +255,7 @@ paths:
                       finish_due_at: '2026-11-20T10:15:00.000Z'
                       duration_ms: 3180
                       exit_code: 1
+                      message: null
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -292,6 +294,7 @@ paths:
                   finish_due_at: '2026-11-20T03:30:00.530Z'
                   duration_ms: null
                   exit_code: null
+                  message: null
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -341,6 +344,7 @@ paths:
                     finish_due_at: '2026-11-20T03:30:00.530Z'
                     duration_ms: 161495
                     exit_code: 0
+                    message: null
                   - run_id: 019a9c8a-2b11-7f05-8d3a-c1e47b90f2d8
                     job_id: nightly-backup
                     status: succeeded
@@ -350,6 +354,7 @@ paths:
                     finish_due_at: '2026-11-19T03:30:00.480Z'
                     duration_ms: 2471790
                     exit_code: 0
+                    message: null
                   - run_id: 019a9763-5e2c-7a90-b4f1-08d2e6c3a7b4
                     job_id: nightly-backup
                     status: finish_overdue
@@ -359,6 +364,7 @@ paths:
                     finish_due_at: '2026-11-18T03:30:00.505Z'
                     duration_ms: null
                     exit_code: null
+                    message: null
                 next_cursor: eyJ0IjoiMjAyNi0xMS0xOFQwMzowMDowMC41MDVaIn0
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -395,6 +401,7 @@ paths:
                 finish_due_at: '2026-11-19T03:30:00.480Z'
                 duration_ms: 2471790
                 exit_code: 0
+                message: null
                 start:
                   occurred_at: '2026-11-19T03:00:00.402Z'
                   received_at: '2026-11-19T03:00:00.480Z'
@@ -680,6 +687,7 @@ components:
         - finish_due_at
         - duration_ms
         - exit_code
+        - message
       properties:
         run_id:
           $ref: '#/components/schemas/RunId'
@@ -717,6 +725,12 @@ components:
           minimum: 0
           maximum: 255
           description: Command exit code; `null` until finished.
+        message:
+          type: [string, 'null']
+          maxLength: 1024
+          description: |
+            `message` of the finish event, otherwise of the start event;
+            `null` if neither has one.
 
     EventInfo:
       type: object
