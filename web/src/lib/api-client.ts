@@ -5,6 +5,7 @@ type Schemas = components["schemas"];
 const useMocks = process.env.NEXT_PUBLIC_API_MODE !== "real";
 const jobsPath = "/api/v1/jobs";
 const runsPageSize = 10;
+const requestTimeout = 8_000;
 
 export class ApiError extends Error {
   constructor(public readonly status: number) {
@@ -15,6 +16,8 @@ export class ApiError extends Error {
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path, {
     headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(requestTimeout),
   });
   if (!response.ok) {
     throw new ApiError(response.status);

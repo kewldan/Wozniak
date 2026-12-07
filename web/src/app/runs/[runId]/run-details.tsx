@@ -15,7 +15,7 @@ import {
 } from "@/lib/format-monitoring";
 
 export function RunDetails({ runId }: { runId: string }) {
-  const { data: run, error, isLoading, mutate } = useRun(runId);
+  const { data: run, error, isLoading, isValidating, mutate } = useRun(runId);
 
   return (
     <div className="space-y-5">
@@ -40,12 +40,16 @@ export function RunDetails({ runId }: { runId: string }) {
         </p>
       </div>
 
-      {isLoading && <PageMessage>Загрузка деталей запуска…</PageMessage>}
+      {isLoading && !error && (
+        <PageMessage>Загрузка деталей запуска…</PageMessage>
+      )}
       {error && (
         <RequestError
           error={error}
           notFound="Запуск не найден."
           retry={() => void mutate()}
+          retrying={isValidating}
+          stale={Boolean(run)}
         />
       )}
       {run && (
@@ -80,9 +84,9 @@ function DetailList({ fields }: { fields: [string, string | number][] }) {
   return (
     <dl className="bg-card grid gap-x-6 gap-y-4 rounded-xl border p-5 sm:grid-cols-2">
       {fields.map(([label, value]) => (
-        <div key={label}>
+        <div key={label} className="min-w-0">
           <dt className="text-muted-foreground text-sm">{label}</dt>
-          <dd className="mt-1 font-medium wrap-break-word tabular-nums">
+          <dd className="mt-1 font-medium wrap-anywhere tabular-nums">
             {value}
           </dd>
         </div>

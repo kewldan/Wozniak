@@ -82,25 +82,56 @@ export function RequestError({
   error,
   notFound,
   retry,
+  stale = false,
+  retrying = false,
 }: {
   error: unknown;
   notFound?: string;
   retry: () => void;
+  stale?: boolean;
+  retrying?: boolean;
 }) {
-  if (error instanceof ApiError && error.status === 404 && notFound) {
-    return <PageMessage role="alert">{notFound}</PageMessage>;
-  }
-
+  const missing = error instanceof ApiError && error.status === 404 && notFound;
   return (
     <PageMessage role="alert">
-      Не удалось загрузить данные.{" "}
-      <button
-        type="button"
-        className="text-link font-medium underline underline-offset-4"
-        onClick={retry}
-      >
-        Повторить
-      </button>
+      <span className="font-medium">
+        {missing || requestErrorMessage(error)}
+      </span>
+      {stale && " Показаны последние загруженные данные."}{" "}
+      {!missing && (
+        <button
+          type="button"
+          className="text-link min-h-9 px-1 font-medium underline underline-offset-4 disabled:opacity-65"
+          disabled={retrying}
+          onClick={retry}
+        >
+          {retrying ? "Проверяем…" : "Повторить"}
+        </button>
+      )}
     </PageMessage>
+  );
+}
+
+function requestErrorMessage(error: unknown) {
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return "Сервер API не ответил вовремя.";
+  }
+  if (
+    error instanceof TypeError ||
+    (error instanceof ApiError && error.status >= 500)
+  ) {
+    return "Сервер API недоступен.";
+  }
+  return "Не удалось загрузить данные.";
+}
+
+export function MobileColumnLabel({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="text-muted-foreground mb-1 block text-xs font-medium md:hidden"
+    >
+      {children}
+    </span>
   );
 }
