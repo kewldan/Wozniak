@@ -45,3 +45,37 @@ type Run struct {
 	ReportedDurationMs *int64     `json:"reported_duration_ms"`
 	Late               bool       `json:"late"`
 }
+
+type RunResource struct {
+	RunID            uuid.UUID `json:"run_id"`
+	JobID            string    `json:"job_id"`
+	CpuTimeMs        int64     `json:"cpu_time_ms"`
+	PeakRssBytes     int64     `json:"peak_rss_bytes"`
+	SampleIntervalMs int32     `json:"sample_interval_ms"`
+}
+
+type RunSample struct {
+	At         time.Time `json:"at"`
+	RunID      uuid.UUID `json:"run_id"`
+	JobID      string    `json:"job_id"`
+	OffsetMs   int64     `json:"offset_ms"`
+	CpuTimeMs  int64     `json:"cpu_time_ms"`
+	CpuPercent float64   `json:"cpu_percent"`
+	RssBytes   int64     `json:"rss_bytes"`
+}
+
+type RunSamplesDaily struct {
+	Bucket        interface{} `json:"bucket"`
+	JobID         string      `json:"job_id"`
+	CpuPercentSum int64       `json:"cpu_percent_sum"`
+	Samples       int64       `json:"samples"`
+	MaxRssBytes   interface{} `json:"max_rss_bytes"`
+}
+
+type RunSamplesHourly struct {
+	Bucket        interface{} `json:"bucket"`
+	JobID         string      `json:"job_id"`
+	CpuPercentSum int64       `json:"cpu_percent_sum"`
+	Samples       int64       `json:"samples"`
+	MaxRssBytes   interface{} `json:"max_rss_bytes"`
+}
