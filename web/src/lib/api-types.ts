@@ -403,6 +403,11 @@ export interface components {
             duration_ms: number | null;
             /** @description Command exit code; `null` until finished. */
             exit_code: number | null;
+            /**
+             * @description `message` of the finish event, otherwise of the start event;
+             *     `null` if neither has one.
+             */
+            message: string | null;
         };
         EventInfo: {
             /**
@@ -818,7 +823,8 @@ export interface operations {
                      *             "finished_at": "2026-11-20T03:02:42.010Z",
                      *             "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *             "duration_ms": 161495,
-                     *             "exit_code": 0
+                     *             "exit_code": 0,
+                     *             "message": null
                      *           }
                      *         },
                      *         {
@@ -842,7 +848,8 @@ export interface operations {
                      *             "finished_at": "2026-11-20T10:10:03.250Z",
                      *             "finish_due_at": "2026-11-20T10:15:00.000Z",
                      *             "duration_ms": 3180,
-                     *             "exit_code": 1
+                     *             "exit_code": 1,
+                     *             "message": null
                      *           }
                      *         }
                      *       ]
@@ -893,7 +900,8 @@ export interface operations {
                      *         "finished_at": null,
                      *         "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *         "duration_ms": null,
-                     *         "exit_code": null
+                     *         "exit_code": null,
+                     *         "message": null
                      *       }
                      *     }
                      */
@@ -938,7 +946,8 @@ export interface operations {
                      *           "finished_at": "2026-11-20T03:02:42.010Z",
                      *           "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *           "duration_ms": 161495,
-                     *           "exit_code": 0
+                     *           "exit_code": 0,
+                     *           "message": null
                      *         },
                      *         {
                      *           "run_id": "019a9c8a-2b11-7f05-8d3a-c1e47b90f2d8",
@@ -949,7 +958,8 @@ export interface operations {
                      *           "finished_at": "2026-11-19T03:41:12.300Z",
                      *           "finish_due_at": "2026-11-19T03:30:00.480Z",
                      *           "duration_ms": 2471790,
-                     *           "exit_code": 0
+                     *           "exit_code": 0,
+                     *           "message": null
                      *         },
                      *         {
                      *           "run_id": "019a9763-5e2c-7a90-b4f1-08d2e6c3a7b4",
@@ -960,7 +970,8 @@ export interface operations {
                      *           "finished_at": null,
                      *           "finish_due_at": "2026-11-18T03:30:00.505Z",
                      *           "duration_ms": null,
-                     *           "exit_code": null
+                     *           "exit_code": null,
+                     *           "message": null
                      *         }
                      *       ],
                      *       "next_cursor": "eyJ0IjoiMjAyNi0xMS0xOFQwMzowMDowMC41MDVaIn0"
@@ -1002,6 +1013,7 @@ export interface operations {
                      *       "finish_due_at": "2026-11-19T03:30:00.480Z",
                      *       "duration_ms": 2471790,
                      *       "exit_code": 0,
+                     *       "message": null,
                      *       "start": {
                      *         "occurred_at": "2026-11-19T03:00:00.402Z",
                      *         "received_at": "2026-11-19T03:00:00.480Z",
