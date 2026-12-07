@@ -9,7 +9,11 @@ import {
 } from "@/components/monitoring";
 import { Button } from "@/components/ui/button";
 import { useJob, useJobRuns } from "@/lib/api-hooks";
-import { formatDuration, formatTime } from "@/lib/format-monitoring";
+import {
+  formatInterval,
+  formatRunDuration,
+  formatTime,
+} from "@/lib/format-monitoring";
 
 export function JobDetails({ jobId }: { jobId: string }) {
   const { data: job, error, isLoading, mutate } = useJob(jobId);
@@ -39,6 +43,32 @@ export function JobDetails({ jobId }: { jobId: string }) {
             </div>
             <p className="text-muted-foreground mt-1 text-sm">{job.id}</p>
           </div>
+
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold">Параметры задания</h2>
+            <dl className="bg-card grid gap-4 rounded-xl border p-5 sm:grid-cols-3">
+              {(
+                [
+                  ["Интервал запуска", job.settings.start_interval_seconds],
+                  [
+                    "Допустимая длительность",
+                    job.settings.max_duration_seconds,
+                  ],
+                  [
+                    "Запас до просрочки старта",
+                    job.settings.start_grace_seconds,
+                  ],
+                ] as const
+              ).map(([label, seconds]) => (
+                <div key={label}>
+                  <dt className="text-muted-foreground text-sm">{label}</dt>
+                  <dd className="mt-1 font-medium tabular-nums">
+                    {formatInterval(seconds)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
 
           <RunHistory key={jobId} jobId={jobId} />
         </>
@@ -78,6 +108,12 @@ function RunHistory({ jobId }: { jobId: string }) {
                 <th scope="col" className="px-5 py-3 font-medium">
                   Длительность
                 </th>
+                <th scope="col" className="px-5 py-3 font-medium">
+                  Код выхода
+                </th>
+                <th scope="col" className="px-5 py-3 font-medium">
+                  Пояснение
+                </th>
               </tr>
             </thead>
             <tbody className="divide-border divide-y">
@@ -100,7 +136,7 @@ function RunHistory({ jobId }: { jobId: string }) {
                     <StatusBadge state={run.status} />
                     {run.late && run.finished_at && (
                       <div className="mt-1 text-xs text-amber-900 dark:text-amber-200">
-                        С опозданием
+                        Завершено с опозданием
                       </div>
                     )}
                   </td>
@@ -108,7 +144,13 @@ function RunHistory({ jobId }: { jobId: string }) {
                     {formatTime(run.finished_at)}
                   </td>
                   <td className="px-5 py-4 whitespace-nowrap tabular-nums">
-                    {formatDuration(run.duration_ms)}
+                    {formatRunDuration(run)}
+                  </td>
+                  <td className="px-5 py-4 tabular-nums">
+                    {run.exit_code ?? "—"}
+                  </td>
+                  <td className="text-muted-foreground w-1/4 min-w-40 px-5 py-4 wrap-anywhere">
+                    {run.message || "—"}
                   </td>
                 </tr>
               ))}
@@ -118,20 +160,28 @@ function RunHistory({ jobId }: { jobId: string }) {
       )}
 
       {(cursor !== null || nextCursor) && (
-        <nav aria-label="Страницы истории" className="flex gap-2">
+        <nav
+          aria-label="Страницы истории"
+          className="flex flex-wrap items-center gap-2"
+        >
           <Button
             type="button"
             variant="outline"
             disabled={cursor === null}
-            onClick={() => setCursors(cursors.slice(0, -1))}
+            onClick={() => setCursors((current) => current.slice(0, -1))}
           >
             Назад
           </Button>
+          <span className="text-muted-foreground px-1 text-sm">
+            Страница {cursors.length + 1}
+          </span>
           <Button
             type="button"
             variant="outline"
             disabled={!nextCursor}
-            onClick={() => nextCursor && setCursors([...cursors, nextCursor])}
+            onClick={() =>
+              nextCursor && setCursors((current) => [...current, nextCursor])
+            }
           >
             Дальше
           </Button>

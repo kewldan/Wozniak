@@ -1,6 +1,7 @@
 import { UTCDate } from "@date-fns/utc";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale/ru";
+import type { components } from "./api-types";
 
 const seconds = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 
@@ -27,4 +28,25 @@ export function formatDuration(milliseconds: number | null) {
   return milliseconds === null
     ? "—"
     : `${seconds.format(milliseconds / 1000)} с`;
+}
+
+export function formatRunDuration(run: components["schemas"]["Run"]) {
+  return run.started_at === null || run.finished_at === null
+    ? "—"
+    : formatDuration(run.duration_ms);
+}
+
+export function formatInterval(seconds: number) {
+  const units = [
+    [Math.floor(seconds / 3600), "ч"],
+    [Math.floor((seconds % 3600) / 60), "мин"],
+    [seconds % 60, "с"],
+  ] as const;
+
+  return (
+    units
+      .filter(([amount]) => amount > 0)
+      .map(([amount, unit]) => `${amount} ${unit}`)
+      .join(" ") || "0 с"
+  );
 }
