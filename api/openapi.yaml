@@ -156,6 +156,8 @@ paths:
                 status: 409
                 code: run_job_mismatch
                 detail: run 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61 belongs to job db-export
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '413':
           description: |
             Body is larger than 16 KiB. Bodies over 64 KiB are rejected by
@@ -796,6 +798,7 @@ components:
         - validation_failed
         - invalid_cursor
         - unauthorized
+        - forbidden
         - not_found
         - run_job_mismatch
         - payload_too_large
@@ -869,6 +872,17 @@ components:
             status: 401
             code: unauthorized
             detail: missing or invalid bearer token
+    Forbidden:
+      description: The sender token does not match the configured one.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            title: Forbidden
+            status: 403
+            code: forbidden
+            detail: wrong sender token
     NotFound:
       description: The job or run does not exist.
       content:
