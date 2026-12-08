@@ -65,7 +65,12 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, apigen.EventReceipt{
+	status := http.StatusCreated
+	if receipt.Duplicate {
+		status = http.StatusOK
+	}
+
+	writeJSON(w, status, apigen.EventReceipt{
 		RunId:      apigen.RunId(receipt.RunID),
 		Type:       apigen.EventReceiptType(receipt.Type),
 		ReceivedAt: receipt.ReceivedAt,

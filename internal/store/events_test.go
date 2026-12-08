@@ -153,3 +153,98 @@ func TestApplyEventStartAfterFinishKeepsLate(t *testing.T) {
 		t.Error("start was not stored")
 	}
 }
+
+func TestApplyEventRepeatedStartDoesNotApply(t *testing.T) {
+	runID := uuid.MustParse("019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61")
+	firstAt := time.Date(2026, 11, 20, 3, 0, 0, 0, time.UTC)
+	secondAt := firstAt.Add(5 * time.Second)
+	settings := monitor.Settings{MaxDuration: time.Minute}
+
+	row, applied, err := applyEvent(Run{}, EventInput{
+		RunID:      runID,
+		JobID:      "nightly-backup",
+		Type:       "start",
+		OccurredAt: firstAt,
+	}, settings, firstAt)
+	if err != nil {
+		t.Fatalf("applyEvent(first start) error = %v", err)
+	}
+	if !applied {
+		t.Fatal("first start was not applied")
+	}
+
+	repeated, applied, err := applyEvent(row, EventInput{
+		RunID:      runID,
+		JobID:      "nightly-backup",
+		Type:       "start",
+		OccurredAt: secondAt,
+	}, settings, secondAt)
+	if err != nil {
+		t.Fatalf("applyEvent(repeated start) error = %v", err)
+	}
+	if applied {
+		t.Error("repeated start was applied, want no change")
+	}
+	if repeated.StartReceivedAt == nil || !repeated.StartReceivedAt.Equal(firstAt) {
+		t.Errorf("start_received_at = %v, want the first start %v", repeated.StartReceivedAt, firstAt)
+	}
+	if !repeated.FirstSeenAt.Equal(firstAt) {
+		t.Errorf("first_seen_at = %v, want %v", repeated.FirstSeenAt, firstAt)
+	}
+}
+
+func TestApplyEventAssemblesFinishFirstRun(t *testing.T) {
+	runID := uuid.MustParse("019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61")
+	finishedAt := time.Date(2026, 11, 20, 3, 8, 0, 0, time.UTC)
+	startedAt := finishedAt.Add(2 * time.Second)
+	settings := monitor.Settings{MaxDuration: time.Minute}
+	exitCode := int16(0)
+	durationMs := int64(161495)
+
+	row, applied, err := applyEvent(Run{}, EventInput{
+		RunID:      runID,
+		JobID:      "nightly-backup",
+		Type:       "finish",
+		OccurredAt: finishedAt,
+		ExitCode:   &exitCode,
+		DurationMs: &durationMs,
+	}, settings, finishedAt)
+	if err != nil {
+		t.Fatalf("applyEvent(finish) error = %v", err)
+	}
+	if !applied {
+		t.Fatal("finish was not applied")
+	}
+
+	row, applied, err = applyEvent(row, EventInput{
+		RunID:      runID,
+		JobID:      "nightly-backup",
+		Type:       "start",
+		OccurredAt: startedAt,
+	}, settings, startedAt)
+	if err != nil {
+		t.Fatalf("applyEvent(start) error = %v", err)
+	}
+	if !applied {
+		t.Fatal("start was not applied")
+	}
+
+	if row.StartReceivedAt == nil || !row.StartReceivedAt.Equal(startedAt) {
+		t.Errorf("start_received_at = %v, want %v", row.StartReceivedAt, startedAt)
+	}
+	if row.FinishReceivedAt == nil || !row.FinishReceivedAt.Equal(finishedAt) {
+		t.Errorf("finish_received_at = %v, want %v", row.FinishReceivedAt, finishedAt)
+	}
+	if row.ExitCode == nil || *row.ExitCode != exitCode {
+		t.Errorf("exit code = %v, want %d", row.ExitCode, exitCode)
+	}
+	if row.ReportedDurationMs == nil || *row.ReportedDurationMs != durationMs {
+		t.Errorf("duration = %v, want %d", row.ReportedDurationMs, durationMs)
+	}
+	if !row.FirstSeenAt.Equal(finishedAt) {
+		t.Errorf("first_seen_at = %v, want the finish time %v", row.FirstSeenAt, finishedAt)
+	}
+	if row.Late {
+		t.Error("late = true, but the flag is fixed when the finish arrives and there was no start")
+	}
+}
