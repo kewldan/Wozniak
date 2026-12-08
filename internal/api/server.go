@@ -23,7 +23,12 @@ type Server struct {
 }
 
 func New(pool *pgxpool.Pool, events EventRecorder, token string) *Server {
-	return &Server{pool: pool, events: events, metrics: store.New(pool), token: token}
+	return &Server{
+		pool:    pool,
+		events:  events,
+		metrics: store.New(pool),
+		token:   token,
+	}
 }
 
 func (s *Server) Handler() http.Handler {

@@ -135,6 +135,14 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 		exitCode := int16(*present.ExitCode)
 		durationMs := *present.DurationMs
 
+		var resources *store.ResourceUsage
+		if finish.Resources != nil {
+			resources, err = resourceUsage(*finish.Resources)
+			if err != nil {
+				return store.EventInput{}, err
+			}
+		}
+
 		return store.EventInput{
 			RunID:      uuid.UUID(finish.RunId),
 			JobID:      finish.JobId,
@@ -144,6 +152,7 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 			Message:    finish.Message,
 			ExitCode:   &exitCode,
 			DurationMs: &durationMs,
+			Resources:  resources,
 			Payload:    payload,
 		}, nil
 
