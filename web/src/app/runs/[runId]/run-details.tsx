@@ -8,7 +8,11 @@ import {
 } from "@/components/monitoring";
 import { useRun } from "@/lib/api-hooks";
 import type { components } from "@/lib/api-types";
-import { formatDuration, formatTime } from "@/lib/format-monitoring";
+import {
+  formatDuration,
+  formatRunDuration,
+  formatTime,
+} from "@/lib/format-monitoring";
 
 export function RunDetails({ runId }: { runId: string }) {
   const { data: run, error, isLoading, mutate } = useRun(runId);
@@ -57,7 +61,7 @@ export function RunDetails({ runId }: { runId: string }) {
               ["Старт (UTC)", formatTime(run.started_at)],
               ["Завершение (UTC)", formatTime(run.finished_at)],
               ["Срок завершения (UTC)", formatTime(run.finish_due_at)],
-              ["Длительность", formatDuration(run.duration_ms)],
+              ["Длительность", formatRunDuration(run)],
               ["Код выхода", run.exit_code ?? "—"],
             ]}
           />

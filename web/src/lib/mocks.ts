@@ -12,6 +12,7 @@ const nightlyBackup: Schemas["Run"] = {
   finish_due_at: "2026-11-20T03:30:00.530Z",
   duration_ms: 161495,
   exit_code: 0,
+  message: null,
 };
 
 const previousBackup: Schemas["Run"] = {
@@ -24,6 +25,45 @@ const previousBackup: Schemas["Run"] = {
   finish_due_at: "2026-11-19T03:30:00.480Z",
   duration_ms: 2471790,
   exit_code: 0,
+  message: null,
+};
+
+const olderBackups: Schemas["Run"][] = Array.from({ length: 9 }, (_, index) => {
+  const startedAt = Date.UTC(2026, 10, 18 - index, 3);
+
+  return {
+    run_id: `019a9700-0000-7000-8000-${String(index + 1).padStart(12, "0")}`,
+    job_id: "nightly-backup",
+    status: "succeeded",
+    late: false,
+    started_at: new Date(startedAt).toISOString(),
+    finished_at: new Date(startedAt + 120_000).toISOString(),
+    finish_due_at: new Date(startedAt + 1_800_000).toISOString(),
+    duration_ms: 120_000,
+    exit_code: 0,
+    message: null,
+  };
+});
+
+const backupWithoutStart: Schemas["RunDetail"] = {
+  run_id: "019a9700-0000-7000-8000-000000000010",
+  job_id: "nightly-backup",
+  status: "succeeded",
+  late: false,
+  started_at: null,
+  finished_at: "2026-11-09T03:02:00.000Z",
+  finish_due_at: null,
+  duration_ms: null,
+  exit_code: 0,
+  message: "Резервная копия сохранена",
+  start: null,
+  finish: {
+    occurred_at: "2026-11-09T03:02:00.000Z",
+    received_at: "2026-11-09T03:02:00.000Z",
+    host: "vm-01",
+    message: "Резервная копия сохранена",
+    reported_duration_ms: 120_000,
+  },
 };
 
 const reportExport: Schemas["Run"] = {
@@ -36,6 +76,7 @@ const reportExport: Schemas["Run"] = {
   finish_due_at: "2026-11-20T10:15:00.000Z",
   duration_ms: 3180,
   exit_code: 1,
+  message: "Не удалось записать отчёт",
 };
 
 const cacheRefresh: Schemas["Run"] = {
@@ -48,6 +89,7 @@ const cacheRefresh: Schemas["Run"] = {
   finish_due_at: "2026-11-20T12:03:00.000Z",
   duration_ms: null,
   exit_code: null,
+  message: null,
 };
 
 const dataSync: Schemas["Run"] = {
@@ -60,6 +102,7 @@ const dataSync: Schemas["Run"] = {
   finish_due_at: "2026-11-20T11:47:00.000Z",
   duration_ms: 12000,
   exit_code: 2,
+  message: null,
 };
 
 const snapshotUpload: Schemas["Run"] = {
@@ -72,6 +115,7 @@ const snapshotUpload: Schemas["Run"] = {
   finish_due_at: "2026-11-20T11:41:00.000Z",
   duration_ms: null,
   exit_code: null,
+  message: null,
 };
 
 export const mockJobs: Schemas["JobList"] = {
@@ -124,7 +168,7 @@ export const mockJobs: Schemas["JobList"] = {
       name: "Ночной бэкап (тест)",
       state: "succeeded",
       state_since: "2026-11-20T03:02:42.010Z",
-      monitoring_since: "2026-11-18T10:00:00.000Z",
+      monitoring_since: "2026-11-08T10:00:00.000Z",
       settings: {
         start_interval_seconds: 86400,
         max_duration_seconds: 1800,
@@ -164,34 +208,37 @@ export const mockJobs: Schemas["JobList"] = {
   ],
 };
 
-export const mockRuns: Schemas["RunDetail"][] = [
+const runs: Schemas["Run"][] = [
   cacheRefresh,
   dataSync,
   nightlyBackup,
   previousBackup,
+  ...olderBackups,
   reportExport,
   snapshotUpload,
-].map((run) => ({
-  ...run,
-  start: run.started_at
-    ? {
-        occurred_at: run.started_at,
-        received_at: run.started_at,
-        host: "vm-01",
-        message: null,
-      }
-    : null,
-  finish:
-    run.finished_at && run.duration_ms !== null
+];
+
+export const mockRuns: Schemas["RunDetail"][] = [
+  ...runs.map((run) => ({
+    ...run,
+    start: run.started_at
       ? {
-          occurred_at: run.finished_at,
-          received_at: run.finished_at,
+          occurred_at: run.started_at,
+          received_at: run.started_at,
           host: "vm-01",
-          message:
-            run.run_id === reportExport.run_id
-              ? "Не удалось записать отчёт"
-              : null,
-          reported_duration_ms: run.duration_ms,
+          message: null,
         }
       : null,
-}));
+    finish:
+      run.finished_at && run.duration_ms !== null
+        ? {
+            occurred_at: run.finished_at,
+            received_at: run.finished_at,
+            host: "vm-01",
+            message: run.message,
+            reported_duration_ms: run.duration_ms,
+          }
+        : null,
+  })),
+  backupWithoutStart,
+];

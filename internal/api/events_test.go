@@ -310,8 +310,8 @@ func TestEventAuthorization(t *testing.T) {
 		{
 			name:          "wrong token",
 			authorization: "Bearer 0123456789abcdef0123456789abcdef",
-			wantStatus:    http.StatusForbidden,
-			wantCode:      apigen.ErrorCodeForbidden,
+			wantStatus:    http.StatusUnauthorized,
+			wantCode:      apigen.ErrorCodeUnauthorized,
 		},
 		{
 			name:          "correct token",

@@ -3,12 +3,33 @@ package main
 import (
 	"bytes"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/google/uuid"
+	"time"
 )
+
+func TestExecuteMeasuresDuration(t *testing.T) {
+	result := execute([]string{"sh", "-c", "sleep 0.05; exit 3"}, nil, io.Discard, io.Discard)
+	if result.exitCode != 3 || result.duration < 50*time.Millisecond {
+		t.Fatalf("got exit %d after %s; want exit 3 after at least 50ms", result.exitCode, result.duration)
+	}
+}
+
+func TestExecuteNonExecutable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "job")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if got := execute([]string{path}, nil, io.Discard, &stderr).exitCode; got != 126 || stderr.Len() == 0 {
+		t.Fatalf("got exit %d, stderr %q; want exit 126 and diagnostic", got, stderr.String())
+	}
+}
 
 func TestPrepareRunWithoutMonitoring(t *testing.T) {
 	inv := invocation{jobID: "backup", command: []string{"true"}}
@@ -16,8 +37,7 @@ func TestPrepareRunWithoutMonitoring(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := uuid.Parse(cfg.runID)
-	if err != nil || id.Version() != 7 {
+	if cfg.runID.Version() != 7 {
 		t.Fatalf("expected UUIDv7, got %q", cfg.runID)
 	}
 	if !reflect.DeepEqual(cfg.invocation, inv) {
@@ -55,6 +75,10 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestRun(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
 	args := []string{"backup", "--", "true"}
 	for _, tc := range []struct {
 		name           string
@@ -75,9 +99,13 @@ func TestRun(t *testing.T) {
 		{name: "terminated by signal", args: []string{"backup", "--", "sh", "-c", "kill -TERM $$"}, url: "http://localhost", token: "test-secret", code: 143},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := map[string]string{"WOZNIAK_URL": tc.url, "WOZNIAK_TOKEN": tc.token}
+			serverURL := tc.url
+			if serverURL != "" {
+				serverURL = server.URL
+			}
+			env := map[string]string{"WOZNIAK_URL": serverURL, "WOZNIAK_TOKEN": tc.token}
 			var stdout, stderr bytes.Buffer
-			if got := run(tc.args, func(key string) string { return env[key] }, strings.NewReader("job output\n"), &stdout, &stderr); got != tc.code {
+			if got := run(tc.args, func(key string) string { return env[key] }, strings.NewReader("job output\n"), &stdout, &stderr, defaultEventDelivery()); got != tc.code {
 				t.Fatalf("exit code = %d, want %d; stderr = %q", got, tc.code, stderr.String())
 			}
 			for _, output := range []struct{ got, want string }{
@@ -107,7 +135,7 @@ func TestRunWriteErrors(t *testing.T) {
 		{[]string{"backup", "--", "sh", "-c", "exit 3"}, 3},
 		{nil, 2},
 	} {
-		if got := run(tc.args, getenv, nil, failingWriter{}, failingWriter{}); got != tc.code {
+		if got := run(tc.args, getenv, nil, failingWriter{}, failingWriter{}, defaultEventDelivery()); got != tc.code {
 			t.Errorf("run(%q) = %d, want %d", tc.args, got, tc.code)
 		}
 	}

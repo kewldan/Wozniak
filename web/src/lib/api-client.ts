@@ -4,6 +4,7 @@ import { mockJobs, mockRuns } from "./mocks";
 type Schemas = components["schemas"];
 const useMocks = process.env.NEXT_PUBLIC_API_MODE !== "real";
 const jobsPath = "/api/v1/jobs";
+const runsPageSize = 10;
 
 export class ApiError extends Error {
   constructor(public readonly status: number) {
@@ -43,18 +44,25 @@ export async function getJobRuns(
 ): Promise<Schemas["RunPage"]> {
   if (!useMocks) {
     const path = `${jobsPath}/${encodeURIComponent(jobId)}/runs`;
-    return getJson(
-      cursor ? `${path}?${new URLSearchParams({ cursor })}` : path,
-    );
+    const params = new URLSearchParams({ limit: String(runsPageSize) });
+    if (cursor !== null) {
+      params.set("cursor", cursor);
+    }
+    return getJson(`${path}?${params}`);
   }
 
   await getJob(jobId);
-  if (cursor !== null) {
+  const runs = mockRuns.filter((run) => run.job_id === jobId);
+  const offset =
+    cursor === null ? 0 : runs.findIndex((run) => run.run_id === cursor) + 1;
+  if (cursor !== null && offset === 0) {
     throw new ApiError(400);
   }
+  const page = runs.slice(offset, offset + runsPageSize);
   return {
-    items: mockRuns.filter((run) => run.job_id === jobId),
-    next_cursor: null,
+    items: page.map(({ start, finish, ...run }) => run),
+    next_cursor:
+      offset + page.length < runs.length ? (page.at(-1)?.run_id ?? null) : null,
   };
 }
 

@@ -135,3 +135,50 @@ func (q *Queries) ListRunsByJob(ctx context.Context, arg ListRunsByJobParams) ([
 	}
 	return items, nil
 }
+
+const listStateRuns = `-- name: ListStateRuns :many
+SELECT run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM (
+  (SELECT DISTINCT ON (job_id) run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs
+    ORDER BY job_id, first_seen_at DESC, run_id DESC)
+  UNION
+  (SELECT DISTINCT ON (job_id) run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs
+    ORDER BY job_id,
+      coalesce(start_received_at, finish_received_at) DESC, run_id DESC)
+) AS state_runs
+ORDER BY job_id, first_seen_at, run_id
+`
+
+func (q *Queries) ListStateRuns(ctx context.Context) ([]Run, error) {
+	rows, err := q.db.Query(ctx, listStateRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Run
+	for rows.Next() {
+		var i Run
+		if err := rows.Scan(
+			&i.RunID,
+			&i.JobID,
+			&i.FirstSeenAt,
+			&i.StartReceivedAt,
+			&i.StartOccurredAt,
+			&i.StartHost,
+			&i.StartMessage,
+			&i.FinishReceivedAt,
+			&i.FinishOccurredAt,
+			&i.FinishHost,
+			&i.FinishMessage,
+			&i.ExitCode,
+			&i.ReportedDurationMs,
+			&i.Late,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

@@ -13,14 +13,9 @@ const bearerScheme = "Bearer"
 func (s *Server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r.Header.Get("Authorization"))
-		if !ok {
+		if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
 			w.Header().Set("WWW-Authenticate", bearerScheme)
-			writeProblem(w, http.StatusUnauthorized, newProblem("Unauthorized", http.StatusUnauthorized, apigen.ErrorCodeUnauthorized, "missing bearer token"))
-			return
-		}
-
-		if subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
-			writeProblem(w, http.StatusForbidden, newProblem("Forbidden", http.StatusForbidden, apigen.ErrorCodeForbidden, "wrong sender token"))
+			writeProblem(w, http.StatusUnauthorized, newProblem("Unauthorized", http.StatusUnauthorized, apigen.ErrorCodeUnauthorized, "missing or invalid bearer token"))
 			return
 		}
 
