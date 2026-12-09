@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import {
+  isLateFinish,
+  LateMark,
   PageMessage,
   RequestError,
   RunStatusText,
@@ -43,7 +45,7 @@ export default function Home() {
                   Последний запуск (UTC)
                 </th>
                 <th scope="col" className="px-5 py-3.5 font-semibold">
-                  Следующий старт (UTC)
+                  Старт не позже (UTC)
                 </th>
               </tr>
             </thead>
@@ -82,6 +84,9 @@ export default function Home() {
                             {run.duration_ms !== null &&
                               ` · ${formatDuration(run.duration_ms)}`}
                           </div>
+                          {isLateFinish(run) && (
+                            <LateMark>Завершено с опозданием</LateMark>
+                          )}
                         </div>
                       ) : (
                         <span className="text-muted-foreground">

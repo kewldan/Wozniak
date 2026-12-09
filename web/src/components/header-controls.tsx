@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
+import { apiMode } from "@/lib/api-client";
+import { useJobs } from "@/lib/api-hooks";
 import { formatUtcClock } from "@/lib/format-monitoring";
 
 export function TasksNavLink() {
@@ -30,18 +32,20 @@ function TasksLink({ current = false }: { current?: boolean }) {
 
 export function UtcClock() {
   const [time, setTime] = useState("");
+  const offset = useServerClockOffset();
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
 
     function tick() {
-      setTime(formatUtcClock(new Date()));
-      timer = setTimeout(tick, 60_000 - (Date.now() % 60_000));
+      const now = Date.now() + offset;
+      setTime(formatUtcClock(new Date(now)));
+      timer = setTimeout(tick, 60_000 - (now % 60_000));
     }
 
     tick();
     return () => clearTimeout(timer);
-  }, []);
+  }, [offset]);
 
   return (
     <div
@@ -51,6 +55,34 @@ export function UtcClock() {
       <Clock3 aria-hidden="true" className="text-muted-foreground size-4" />
       <time dateTime={time || undefined}>{time || "--:--"} UTC</time>
     </div>
+  );
+}
+
+function useServerClockOffset() {
+  const serverTime = useJobs().data?.server_time;
+  const [offset, setOffset] = useState(0);
+
+  useEffect(() => {
+    if (serverTime && apiMode === "real") {
+      setOffset(Date.parse(serverTime) - Date.now());
+    }
+  }, [serverTime]);
+
+  return offset;
+}
+
+export function MockDataBadge() {
+  if (apiMode !== "mock") {
+    return null;
+  }
+
+  return (
+    <span
+      title="Панель собрана с NEXT_PUBLIC_API_MODE=mock и показывает тестовые данные"
+      className="inline-flex h-9 items-center rounded-lg bg-amber-100/75 px-2.5 text-sm font-medium text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"
+    >
+      Демо-данные
+    </span>
   );
 }
 
