@@ -68,6 +68,14 @@ them inline. The CLI reads the process environment and does not load dotenv
 files. Missing or blank variables are reported by name in stderr. The command
 still runs and its exit code is preserved. The systemd environment file is optional.
 
+Delivery: each event is retried on network errors and HTTP 408, 429, 500,
+502, 503 and 504 with backoff from 0.5 s doubling up to 5 s, for at most
+10 s for the start and 1 minute for the finish, so a server or proxy
+restart does not lose the finish. Other errors are printed once with the
+problem `code` from the response. The command gets the same environment
+without `WOZNIAK_TOKEN`. SIGINT, SIGTERM and SIGHUP are passed to the
+command; jobrun waits for it and reports `128 + signal` as usual.
+
 Use `jobrun <job-id> -- <command> [args...]`. The job ID follows the same
 format as the jobs configuration above. `jobrun -h` and `jobrun --help` show
 help. Invalid usage, including an invalid ID, missing separator or missing

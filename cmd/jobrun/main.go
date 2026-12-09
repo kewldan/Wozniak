@@ -1,5 +1,3 @@
-// Command jobrun wraps a job command, reports its start and finish to the
-// server and exits with the command's own exit code.
 package main
 
 import (
@@ -8,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"regexp"
 	"strings"
 	"syscall"
@@ -34,7 +33,6 @@ func parseArgs(args []string) (invocation, error) {
 	if !jobIDPattern.MatchString(args[0]) {
 		return invocation{}, fmt.Errorf("invalid job ID %q: expected [a-z0-9][a-z0-9_-]{0,62}", args[0])
 	}
-	// Keep the executable and its arguments as separate strings after "--".
 	return invocation{jobID: args[0], command: args[2:]}, nil
 }
 
@@ -47,7 +45,6 @@ type runConfig struct {
 }
 
 func prepareRun(inv invocation, getenv func(string) string) (runConfig, error) {
-	// Read the settings the wrapper will use to send events to the server.
 	cfg := runConfig{invocation: inv, serverURL: getenv("WOZNIAK_URL"), token: getenv("WOZNIAK_TOKEN")}
 	if strings.TrimSpace(cfg.serverURL) == "" {
 		cfg.missing = append(cfg.missing, "WOZNIAK_URL")
@@ -64,7 +61,6 @@ func prepareRun(inv invocation, getenv func(string) string) (runConfig, error) {
 }
 
 func main() {
-	// Skip the program name and use run's result as the process exit code.
 	os.Exit(run(os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr, defaultEventDelivery()))
 }
 
@@ -78,7 +74,6 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 	}
 	inv, err := parseArgs(args)
 	if err != nil {
-		// A failed diagnostic must not replace the usage exit code.
 		_, _ = fmt.Fprintf(stderr, "jobrun: %v\n%s", err, usage)
 		return 2
 	}
@@ -87,7 +82,6 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 		_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
 		return 1
 	}
-	// Missing monitoring configuration must not prevent the job from running.
 	if len(cfg.missing) > 0 {
 		_, _ = fmt.Fprintf(stderr, "jobrun: cannot report run %s for %q: missing environment variables: %s\n",
 			cfg.runID, cfg.jobID, strings.Join(cfg.missing, ", "))
@@ -99,16 +93,42 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 
 type commandResult struct {
 	exitCode int
+	signal   os.Signal
 	duration time.Duration
 	startErr error
 }
 
+var forwardedSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
+
 func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) commandResult {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, forwardedSignals...)
+	defer signal.Stop(signals)
+
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	// Keep monitoring and diagnostic time outside the process measurement.
+	cmd.Env = commandEnv(os.Environ())
 	started := time.Now()
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
+		code := 126
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+			code = 127
+		}
+		return commandResult{exitCode: code, duration: time.Since(started), startErr: err}
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var err error
+	for waiting := true; waiting; {
+		select {
+		case sig := <-signals:
+			_ = cmd.Process.Signal(sig)
+		case err = <-done:
+			waiting = false
+		}
+	}
 	duration := time.Since(started)
 	if err == nil {
 		return commandResult{exitCode: 0, duration: duration}
@@ -116,13 +136,20 @@ func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) comman
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			return commandResult{exitCode: 128 + int(status.Signal()), duration: duration}
+			return commandResult{exitCode: 128 + int(status.Signal()), signal: status.Signal(), duration: duration}
 		}
 		return commandResult{exitCode: exitErr.ExitCode(), duration: duration}
 	}
 	_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
-	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-		return commandResult{exitCode: 127, duration: duration, startErr: err}
+	return commandResult{exitCode: 1, duration: duration}
+}
+
+func commandEnv(environ []string) []string {
+	env := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, "WOZNIAK_TOKEN=") {
+			env = append(env, kv)
+		}
 	}
-	return commandResult{exitCode: 126, duration: duration, startErr: err}
+	return env
 }
