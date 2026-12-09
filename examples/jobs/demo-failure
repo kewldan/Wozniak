@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+echo "demo-failure: connecting to the storage"
+sleep 1
+echo "demo-failure: storage is unreachable" >&2
+exit 3
