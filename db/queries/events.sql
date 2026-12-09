@@ -3,6 +3,9 @@ INSERT INTO events (received_at, run_id, job_id, type, duplicate, payload)
 VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING *;
 
+-- name: LockRun :exec
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(run_id)::uuid::text, 0));
+
 -- name: GetRunForUpdate :one
 SELECT * FROM runs WHERE run_id = $1 FOR UPDATE;
 
