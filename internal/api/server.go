@@ -19,14 +19,18 @@ type Server struct {
 	pool    *pgxpool.Pool
 	events  EventRecorder
 	metrics MetricsReader
+	panel   PanelReader
 	token   string
 }
 
 func New(pool *pgxpool.Pool, events EventRecorder, token string) *Server {
+	queries := store.New(pool)
+
 	return &Server{
 		pool:    pool,
 		events:  events,
-		metrics: store.New(pool),
+		metrics: queries,
+		panel:   queries,
 		token:   token,
 	}
 }
@@ -39,6 +43,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/runs/{run_id}/metrics", s.handleRunMetrics)
 	mux.HandleFunc("GET /api/v1/jobs/{job_id}/trend", s.handleJobTrend)
 	mux.HandleFunc("GET /api/v1/jobs/{job_id}/stats", s.handleJobStats)
+	mux.HandleFunc("GET /api/v1/jobs", s.handleListJobs)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}", s.handleGetJob)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}/runs", s.handleListRuns)
+	mux.HandleFunc("GET /api/v1/runs/{run_id}", s.handleGetRun)
 
 	return mux
 }
