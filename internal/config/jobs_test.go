@@ -102,6 +102,11 @@ func TestParseJobsErrors(t *testing.T) {
 			want: "whole seconds",
 		},
 		{
+			name: "duration overflows the database column",
+			yaml: "jobs:\n  - id: a\n    start_interval: 1193047h\n    max_duration: 1m\n",
+			want: "must be at most",
+		},
+		{
 			name: "zero interval",
 			yaml: "jobs:\n  - id: a\n    start_interval: 0s\n    max_duration: 1m\n",
 			want: "positive",
