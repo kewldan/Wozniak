@@ -1,10 +1,13 @@
-.PHONY: build test generate generate-api generate-db api-lint web-dev up down
+.PHONY: build test e2e generate generate-api generate-db api-lint web-dev up down
 
 build:
 	go build -o bin/ ./cmd/...
 
 test:
 	go test ./...
+
+e2e:
+	scripts/e2e.sh
 
 generate: generate-api generate-db
 
