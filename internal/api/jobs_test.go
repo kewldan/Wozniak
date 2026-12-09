@@ -16,15 +16,15 @@ import (
 )
 
 type fakePanel struct {
-	views   []store.JobView
+	views    []store.JobView
 	viewsErr error
-	job     store.Job
-	jobErr  error
-	run     store.Run
-	runErr  error
-	runs    []store.Run
-	runsErr error
-	runsArg store.ListRunsByJobParams
+	job      store.Job
+	jobErr   error
+	run      store.Run
+	runErr   error
+	runs     []store.Run
+	runsErr  error
+	runsArg  store.ListRunsByJobParams
 }
 
 func (f *fakePanel) JobViews(ctx context.Context, now time.Time) ([]store.JobView, error) {
