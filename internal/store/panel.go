@@ -1,0 +1,61 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+type JobView struct {
+	Status  JobStatus
+	LastRun *Run
+}
+
+func (q *Queries) JobViews(ctx context.Context, now time.Time) ([]JobView, error) {
+	statuses, err := q.JobStatuses(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+
+	latest, err := q.ListLatestRuns(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list latest runs: %w", err)
+	}
+
+	byJob := make(map[string]Run, len(latest))
+	for _, run := range latest {
+		byJob[run.JobID] = run
+	}
+
+	views := make([]JobView, 0, len(statuses))
+	for _, status := range statuses {
+		view := JobView{Status: status}
+		if run, ok := byJob[status.Job.ID]; ok {
+			last := run
+			view.LastRun = &last
+		}
+		views = append(views, view)
+	}
+
+	return views, nil
+}
+
+func (q *Queries) PanelJob(ctx context.Context, id string) (Job, error) {
+	job, err := q.GetJob(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Job{}, ErrJobNotFound
+	}
+	return job, err
+}
+
+func (q *Queries) PanelRun(ctx context.Context, id uuid.UUID) (Run, error) {
+	run, err := q.GetRun(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Run{}, ErrRunNotFound
+	}
+	return run, err
+}
