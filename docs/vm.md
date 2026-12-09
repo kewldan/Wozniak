@@ -39,7 +39,7 @@ POSTGRES_USER=wozniak
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 POSTGRES_DB=wozniak
 WOZNIAK_TOKEN=$(openssl rand -hex 32)
-NEXT_PUBLIC_API_MODE=mock
+NEXT_PUBLIC_API_MODE=real
 WOZNIAK_DOMAIN=wozniak.m3105.ru
 EOF
 docker compose up -d --build
@@ -101,14 +101,16 @@ sudo WOZNIAK_URL=https://wozniak.m3105.ru \
   deploy/install.sh
 ```
 
-[`deploy/install.sh`](../deploy/install.sh) is safe to rerun. It:
+[`deploy/install.sh`](../deploy/install.sh) is safe to rerun; it never
+disables timers enabled before. It:
 
 1. Builds `jobrun` (with Go, or in a `golang` container) and installs it as
    `/usr/local/bin/jobrun`. `JOBRUN_BIN=path` installs a prebuilt binary.
 2. Copies [`examples/jobs`](../examples/jobs) to `/usr/local/lib/wozniak/jobs`.
-3. Writes `/etc/wozniak/jobrun.env` (root, `0600`) when `WOZNIAK_URL` and
-   `WOZNIAK_TOKEN` are set. Without them it keeps the existing file, or
-   creates one from the example for you to edit.
+3. Writes `/etc/wozniak/jobrun.env` (root, `0600`, replaced atomically) when
+   `WOZNIAK_URL` and `WOZNIAK_TOKEN` are set; one without the other is an
+   error. Without them it keeps the existing file, or creates one from the
+   example for you to edit.
 4. Installs [`jobrun@.service`](../deploy/systemd/jobrun@.service) and
    [`jobrun@.timer`](../deploy/systemd/jobrun@.timer) and enables
    `jobrun@<id>.timer` for every demo job. Pass job IDs to enable only those:

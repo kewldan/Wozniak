@@ -44,8 +44,15 @@ build_jobrun() {
 write_env() {
   install -d -m 0755 /etc/wozniak
   if [[ -n "${WOZNIAK_URL:-}" && -n "${WOZNIAK_TOKEN:-}" ]]; then
-    (umask 077 && printf 'WOZNIAK_URL=%s\nWOZNIAK_TOKEN=%s\n' "$WOZNIAK_URL" "$WOZNIAK_TOKEN" >"$env_file")
+    local next
+    next="$(mktemp /etc/wozniak/.jobrun.env.XXXXXX)"
+    printf 'WOZNIAK_URL=%s\nWOZNIAK_TOKEN=%s\n' "$WOZNIAK_URL" "$WOZNIAK_TOKEN" >"$next"
+    chown root:root "$next"
+    chmod 0600 "$next"
+    mv -f "$next" "$env_file"
     echo "wrote $env_file"
+  elif [[ -n "${WOZNIAK_URL:-}" || -n "${WOZNIAK_TOKEN:-}" ]]; then
+    die "set both WOZNIAK_URL and WOZNIAK_TOKEN, or neither"
   elif [[ ! -f "$env_file" ]]; then
     install -m 0600 "$repo/config/jobrun.env.example" "$env_file"
     echo "created $env_file from the example: set WOZNIAK_URL and WOZNIAK_TOKEN there" >&2
