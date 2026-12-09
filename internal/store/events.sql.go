@@ -138,6 +138,15 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 	return i, err
 }
 
+const lockRun = `-- name: LockRun :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))
+`
+
+func (q *Queries) LockRun(ctx context.Context, runID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockRun, runID)
+	return err
+}
+
 const updateRun = `-- name: UpdateRun :one
 UPDATE runs SET
   start_received_at = $2,
