@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -13,9 +14,12 @@ import (
 )
 
 type eventDelivery struct {
-	client   *http.Client
-	attempts int
-	backoff  time.Duration
+	client       *http.Client
+	attempts     int
+	backoff      time.Duration
+	maxBackoff   time.Duration
+	startBudget  time.Duration
+	finishBudget time.Duration
 }
 
 func defaultEventDelivery() eventDelivery {
@@ -26,43 +30,74 @@ func defaultEventDelivery() eventDelivery {
 				return http.ErrUseLastResponse
 			},
 		},
-		attempts: 3,
-		backoff:  250 * time.Millisecond,
+		attempts:     10,
+		backoff:      500 * time.Millisecond,
+		maxBackoff:   5 * time.Second,
+		startBudget:  10 * time.Second,
+		finishBudget: time.Minute,
 	}
 }
 
 func runMonitored(cfg runConfig, stdin io.Reader, stdout, stderr io.Writer, delivery eventDelivery) int {
+	host := hostName()
 	delivery.report(cfg, "start", apigen.StartEvent{
 		Type:       "start",
 		JobId:      cfg.jobID,
 		RunId:      cfg.runID,
 		OccurredAt: time.Now().UTC(),
-	}, stderr)
+		Host:       host,
+	}, delivery.startBudget, stderr)
 
 	result := execute(cfg.command, stdin, stdout, stderr)
-	message := fmt.Sprintf("command exited with code %d", result.exitCode)
-	if result.startErr != nil {
-		message = fmt.Sprintf("could not start command: %.990s", result.startErr.Error())
-	}
+	message := finishMessage(result)
 	delivery.report(cfg, "finish", apigen.FinishEvent{
 		Type:       "finish",
 		JobId:      cfg.jobID,
 		RunId:      cfg.runID,
 		OccurredAt: time.Now().UTC(),
+		Host:       host,
 		ExitCode:   result.exitCode,
 		DurationMs: result.duration.Milliseconds(),
 		Message:    &message,
-	}, stderr)
+	}, delivery.finishBudget, stderr)
 	return result.exitCode
 }
 
-func (d eventDelivery) report(cfg runConfig, kind string, event any, stderr io.Writer) {
-	if err := d.send(cfg, event); err != nil {
+func finishMessage(result commandResult) string {
+	switch {
+	case result.startErr != nil:
+		return fmt.Sprintf("could not start command: %.990s", result.startErr.Error())
+	case result.signal != nil:
+		return fmt.Sprintf("command killed by signal %d (%s)", result.exitCode-128, result.signal)
+	default:
+		return fmt.Sprintf("command exited with code %d", result.exitCode)
+	}
+}
+
+func hostName() *string {
+	name, err := os.Hostname()
+	if err != nil || name == "" || len(name) > 253 {
+		return nil
+	}
+	return &name
+}
+
+func retryable(status int) bool {
+	switch status {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+func (d eventDelivery) report(cfg runConfig, kind string, event any, budget time.Duration, stderr io.Writer) {
+	if err := d.send(cfg, event, budget); err != nil {
 		_, _ = fmt.Fprintf(stderr, "jobrun: cannot report %s for %q (run %s): %v\n", kind, cfg.jobID, cfg.runID, err)
 	}
 }
 
-func (d eventDelivery) send(cfg runConfig, event any) error {
+func (d eventDelivery) send(cfg runConfig, event any, budget time.Duration) error {
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("encode event: %w", err)
@@ -75,39 +110,53 @@ func (d eventDelivery) send(cfg runConfig, event any) error {
 		return fmt.Errorf("WOZNIAK_URL must be an HTTP(S) URL without credentials")
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.token)
+	deadline := time.Now().Add(budget)
+	wait := d.backoff
 	for attempt := 1; ; attempt++ {
-		status, err := d.post(req)
+		status, detail, err := d.post(req)
 		if err == nil {
-			switch status {
-			case http.StatusOK, http.StatusCreated:
+			if status == http.StatusOK || status == http.StatusCreated {
 				return nil
-			case http.StatusInternalServerError, http.StatusServiceUnavailable:
-				err = fmt.Errorf("HTTP %d", status)
-			default:
-				return fmt.Errorf("HTTP %d", status)
+			}
+			err = fmt.Errorf("HTTP %d%s", status, detail)
+			if !retryable(status) {
+				return err
 			}
 		}
-		if attempt >= d.attempts {
+		if attempt >= d.attempts || (budget > 0 && time.Now().Add(wait).After(deadline)) {
 			return fmt.Errorf("after %d attempt(s): %w", attempt, err)
 		}
-		time.Sleep(d.backoff * time.Duration(attempt))
+		time.Sleep(wait)
+		wait = min(wait*2, d.maxBackoff)
 	}
 }
 
-func (d eventDelivery) post(req *http.Request) (int, error) {
-	// Each attempt owns its body. The transport closes it after sending.
+func (d eventDelivery) post(req *http.Request) (int, string, error) {
 	attempt := req.Clone(req.Context())
 	body, err := req.GetBody()
 	if err != nil {
-		return 0, fmt.Errorf("reopen event body: %w", err)
+		return 0, "", fmt.Errorf("reopen event body: %w", err)
 	}
 	attempt.Body = body
 	resp, err := d.client.Do(attempt)
 	if err != nil {
-		return 0, fmt.Errorf("post event: %w", err)
+		return 0, "", fmt.Errorf("post event: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	// Drain small responses so the next event can reuse the connection.
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 16<<10))
-	return resp.StatusCode, nil
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	return resp.StatusCode, problemDetail(raw), nil
+}
+
+func problemDetail(raw []byte) string {
+	var problem struct {
+		Code   string `json:"code"`
+		Detail string `json:"detail"`
+	}
+	if json.Unmarshal(raw, &problem) != nil || problem.Code == "" {
+		return ""
+	}
+	if problem.Detail == "" {
+		return " " + problem.Code
+	}
+	return fmt.Sprintf(" %s: %.200s", problem.Code, problem.Detail)
 }

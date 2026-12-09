@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -27,6 +30,9 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 		{name: "internal server error", status: http.StatusInternalServerError, wantExit: 3, wantText: "after 3 attempt(s): HTTP 500", wantCalls: 6},
 		{name: "timeout", slow: true, wantExit: 3, wantText: "deadline exceeded"},
 		{name: "unauthorized", status: http.StatusUnauthorized, wantExit: 3, wantText: "HTTP 401", wantCalls: 2},
+		{name: "bad gateway", status: http.StatusBadGateway, wantExit: 3, wantText: "after 3 attempt(s): HTTP 502", wantCalls: 6},
+		{name: "gateway timeout", status: http.StatusGatewayTimeout, wantExit: 3, wantText: "after 3 attempt(s): HTTP 504", wantCalls: 6},
+		{name: "too many requests", status: http.StatusTooManyRequests, wantExit: 3, wantText: "after 3 attempt(s): HTTP 429", wantCalls: 6},
 		{name: "failed command with working server", status: http.StatusCreated, wantExit: 3, wantCalls: 2},
 		{name: "successful command during outage", status: http.StatusServiceUnavailable, wantExit: 0, wantText: "after 3 attempt(s): HTTP 503", wantCalls: 6},
 	} {
@@ -51,6 +57,7 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 			}
 
 			delivery := defaultEventDelivery()
+			delivery.attempts = 3
 			delivery.backoff = 0
 			if tc.slow {
 				delivery.client.Timeout = 50 * time.Millisecond
@@ -148,4 +155,85 @@ func TestRunRetriesSameEventBody(t *testing.T) {
 func eventTestEnv(serverURL string) func(string) string {
 	values := map[string]string{"WOZNIAK_URL": serverURL, "WOZNIAK_TOKEN": "test-token"}
 	return func(key string) string { return values[key] }
+}
+
+func TestDeliveryStopsAtBudget(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+
+	delivery := defaultEventDelivery()
+	delivery.backoff = 40 * time.Millisecond
+	delivery.maxBackoff = 40 * time.Millisecond
+	delivery.startBudget = 100 * time.Millisecond
+	delivery.finishBudget = 100 * time.Millisecond
+	var stderr bytes.Buffer
+	started := time.Now()
+	code := run([]string{"backup", "--", "true"}, eventTestEnv(server.URL), nil, io.Discard, &stderr, delivery)
+	if code != 0 {
+		t.Fatalf("exit=%d, want 0", code)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("delivery took %s, want about the budget", elapsed)
+	}
+	if got := calls.Load(); got < 4 || got > 8 {
+		t.Errorf("HTTP calls = %d, want 2-4 per event within the budget", got)
+	}
+}
+
+func TestDeliveryReportsProblemCode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"title":"Unknown job","status":422,"code":"unknown_job","detail":"job backup is not configured"}`))
+	}))
+	defer server.Close()
+
+	var stderr bytes.Buffer
+	run([]string{"backup", "--", "true"}, eventTestEnv(server.URL), nil, io.Discard, &stderr, defaultEventDelivery())
+	if want := "HTTP 422 unknown_job: job backup is not configured"; !strings.Contains(stderr.String(), want) {
+		t.Fatalf("stderr=%q, want %q", stderr.String(), want)
+	}
+}
+
+func TestFinishMessage(t *testing.T) {
+	for _, tc := range []struct {
+		result commandResult
+		want   string
+	}{
+		{commandResult{exitCode: 3}, "command exited with code 3"},
+		{commandResult{exitCode: 143, signal: syscall.SIGTERM}, "command killed by signal 15 (terminated)"},
+		{commandResult{exitCode: 127, startErr: errors.New("no such file")}, "could not start command: no such file"},
+	} {
+		if got := finishMessage(tc.result); got != tc.want {
+			t.Errorf("finishMessage(%+v) = %q, want %q", tc.result, got, tc.want)
+		}
+	}
+}
+
+func TestRunSendsHost(t *testing.T) {
+	hosts := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var event struct {
+			Host *string `json:"host"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&event)
+		if event.Host != nil {
+			hosts <- *event.Host
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+
+	run([]string{"backup", "--", "true"}, eventTestEnv(server.URL), nil, io.Discard, io.Discard, defaultEventDelivery())
+	want, _ := os.Hostname()
+	if len(hosts) != 2 {
+		t.Fatalf("got host in %d events, want 2", len(hosts))
+	}
+	if got := <-hosts; got != want {
+		t.Errorf("host = %q, want %q", got, want)
+	}
 }

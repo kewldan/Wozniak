@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -138,5 +139,44 @@ func TestRunWriteErrors(t *testing.T) {
 		if got := run(tc.args, getenv, nil, failingWriter{}, failingWriter{}, defaultEventDelivery()); got != tc.code {
 			t.Errorf("run(%q) = %d, want %d", tc.args, got, tc.code)
 		}
+	}
+}
+
+func TestExecuteHidesToken(t *testing.T) {
+	t.Setenv("WOZNIAK_TOKEN", "test-secret")
+	t.Setenv("WOZNIAK_URL", "http://localhost")
+	var stdout bytes.Buffer
+	execute([]string{"sh", "-c", "printf '%s|%s' \"${WOZNIAK_TOKEN-unset}\" \"$WOZNIAK_URL\""}, nil, &stdout, io.Discard)
+	if got := stdout.String(); got != "unset|http://localhost" {
+		t.Fatalf("command environment = %q, want token removed and URL kept", got)
+	}
+}
+
+func TestExecuteForwardsTermination(t *testing.T) {
+	ready := filepath.Join(t.TempDir(), "ready")
+	results := make(chan commandResult, 1)
+	go func() {
+		results <- execute([]string{"sh", "-c", "touch \"$0\"; exec sleep 10", ready}, nil, io.Discard, io.Discard)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("command did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-results:
+		if result.exitCode != 143 || result.signal != syscall.SIGTERM {
+			t.Fatalf("result = %+v, want exit 143 by SIGTERM", result)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("command was not terminated")
 	}
 }
