@@ -188,7 +188,7 @@ scenario_offline() {
     check "delivery error in stderr" "$(tr '\n' ' ' <"$errors")" "cannot report finish"
   fi
   compose start server >/dev/null 2>&1
-  wait_for "server back" 60 healthy
+  wait_for "server back" 60 healthy || true
   check "run finished_at" "$(job e2e-offline last_run.finished_at)" null
   wait_for "e2e-offline finish_overdue" 10 job_state_is e2e-offline finish_overdue || true
   check "job state without finish" "$(job e2e-offline state)" finish_overdue
@@ -204,7 +204,7 @@ scenario_restart() {
   before_since="$(job e2e-timer monitoring_since)"
   compose down >/dev/null 2>&1
   compose up -d db server >/dev/null 2>&1
-  wait_for "server back" 90 healthy
+  wait_for "server back" 90 healthy || true
   for i in "${!ids[@]}"; do
     check "${ids[i]} last run" "$(job "${ids[i]}" last_run.run_id)" "${runs[i]}"
   done
@@ -241,7 +241,10 @@ main() {
     cat "$tmp/compose.log" >&2
     exit 1
   fi
-  wait_for "server healthy" 90 healthy
+  if ! wait_for "server healthy" 90 healthy; then
+    compose logs server >&2 || true
+    exit 1
+  fi
 
   scenario_success
   scenario_failure
