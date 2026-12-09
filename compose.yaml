@@ -32,7 +32,7 @@ services:
     build:
       context: ./web
       args:
-        NEXT_PUBLIC_API_MODE: ${NEXT_PUBLIC_API_MODE:-mock}
+         NEXT_PUBLIC_API_MODE: ${NEXT_PUBLIC_API_MODE:-real}
     restart: unless-stopped
 
   nginx:
