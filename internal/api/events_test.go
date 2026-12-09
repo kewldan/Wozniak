@@ -237,6 +237,7 @@ func postEventWithHeader(t *testing.T, recorder EventRecorder, authorization str
 
 	server := New(nil, recorder, testToken)
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
 	if authorization != "" {
 		request.Header.Set("Authorization", authorization)
 	}
