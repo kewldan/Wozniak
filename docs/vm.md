@@ -85,3 +85,75 @@ host reboot.
 
 The sender token is `WOZNIAK_TOKEN` from `/root/wozniak/.env`. Point `jobrun`
 at the stand with `WOZNIAK_URL=https://wozniak.m3105.ru`.
+
+## Jobs on the host
+
+The demo jobs run on the stand host itself: systemd timers start them through
+`jobrun`, which reports to the server over HTTPS. Requirements: systemd,
+`flock` (util-linux) and either Go or Docker to build `jobrun`.
+
+### Install
+
+```sh
+cd /root/wozniak
+sudo WOZNIAK_URL=https://wozniak.m3105.ru \
+  WOZNIAK_TOKEN="$(sed -n 's/^WOZNIAK_TOKEN=//p' .env)" \
+  deploy/install.sh
+```
+
+[`deploy/install.sh`](../deploy/install.sh) is safe to rerun. It:
+
+1. Builds `jobrun` (with Go, or in a `golang` container) and installs it as
+   `/usr/local/bin/jobrun`. `JOBRUN_BIN=path` installs a prebuilt binary.
+2. Copies [`examples/jobs`](../examples/jobs) to `/usr/local/lib/wozniak/jobs`.
+3. Writes `/etc/wozniak/jobrun.env` (root, `0600`) when `WOZNIAK_URL` and
+   `WOZNIAK_TOKEN` are set. Without them it keeps the existing file, or
+   creates one from the example for you to edit.
+4. Installs [`jobrun@.service`](../deploy/systemd/jobrun@.service) and
+   [`jobrun@.timer`](../deploy/systemd/jobrun@.timer) and enables
+   `jobrun@<id>.timer` for every demo job. Pass job IDs to enable only those:
+   `deploy/install.sh demo-success`.
+
+The timer fires every 5 minutes on the clock (`*:00`, `*:05`, …), matching
+`start_interval: 5m` in the jobs file. `flock --nonblock` on
+`/run/lock/wozniak-<id>.lock` keeps one run per job: a second start while one
+is running exits at once with code `1` and sends no events.
+
+### Run and inspect
+
+```sh
+systemctl list-timers 'jobrun@*'
+sudo systemctl start jobrun@demo-failure.service
+journalctl -u jobrun@demo-failure.service -n 20
+```
+
+`systemctl start` waits for the command to finish. The job's stdout and
+stderr go to the journal under `wozniak-<id>`.
+
+Direct run with the same lock and settings:
+
+```sh
+sudo sh -c 'set -a; . /etc/wozniak/jobrun.env; exec flock --nonblock \
+  /run/lock/wozniak-demo-success.lock \
+  jobrun demo-success -- /usr/local/lib/wozniak/jobs/demo-success'
+```
+
+### Change or stop a schedule
+
+Another interval for one job, for example daily at 03:00:
+
+```sh
+sudo systemctl edit jobrun@nightly-backup.timer
+```
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 03:00:00
+```
+
+Keep `start_interval` in `config/jobs.yaml` in step with the timer.
+
+`sudo systemctl stop jobrun@demo-success.timer` stops the starts: after
+`start_interval` plus `start_grace` the panel shows `start_overdue`.
+`systemctl disable --now` also keeps it off after a reboot.

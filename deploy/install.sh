@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+readonly repo
+readonly env_file=/etc/wozniak/jobrun.env
+readonly jobs_dir=/usr/local/lib/wozniak/jobs
+readonly unit_dir=/etc/systemd/system
+readonly go_image=golang:1.27.4-alpine3.24
+tmp=""
+
+usage() {
+  cat <<USAGE
+Usage: sudo deploy/install.sh [job-id...]
+
+Installs jobrun, the demo job commands and the systemd units, then enables
+a timer for each job ID (default: every command in examples/jobs).
+
+Set WOZNIAK_URL and WOZNIAK_TOKEN to write $env_file.
+Set JOBRUN_BIN to install a prebuilt jobrun instead of building it.
+USAGE
+}
+
+die() {
+  echo "install: $*" >&2
+  exit 1
+}
+
+build_jobrun() {
+  local out="$1"
+  if [[ -n "${JOBRUN_BIN:-}" ]]; then
+    install -m 0755 "$JOBRUN_BIN" "$out/jobrun"
+  elif command -v go >/dev/null; then
+    (cd "$repo" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/jobrun" ./cmd/jobrun)
+  elif command -v docker >/dev/null; then
+    docker run --rm -v "$repo:/src:ro" -v "$out:/out" -w /src -e CGO_ENABLED=0 \
+      -e GOFLAGS=-buildvcs=false "$go_image" \
+      go build -trimpath -ldflags="-s -w" -o /out/jobrun ./cmd/jobrun
+  else
+    die "need Go, Docker or JOBRUN_BIN to get jobrun"
+  fi
+}
+
+write_env() {
+  install -d -m 0755 /etc/wozniak
+  if [[ -n "${WOZNIAK_URL:-}" && -n "${WOZNIAK_TOKEN:-}" ]]; then
+    (umask 077 && printf 'WOZNIAK_URL=%s\nWOZNIAK_TOKEN=%s\n' "$WOZNIAK_URL" "$WOZNIAK_TOKEN" >"$env_file")
+    echo "wrote $env_file"
+  elif [[ ! -f "$env_file" ]]; then
+    install -m 0600 "$repo/config/jobrun.env.example" "$env_file"
+    echo "created $env_file from the example: set WOZNIAK_URL and WOZNIAK_TOKEN there" >&2
+  fi
+  chown root:root "$env_file"
+  chmod 0600 "$env_file"
+}
+
+main() {
+  if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+    usage
+    return
+  fi
+  [[ "$(id -u)" -eq 0 ]] || die "run as root"
+  command -v systemctl >/dev/null || die "systemd is required"
+  command -v flock >/dev/null || die "flock is required (util-linux)"
+
+  local jobs=("$@") path id
+  if [[ ${#jobs[@]} -eq 0 ]]; then
+    for path in "$repo"/examples/jobs/*; do
+      if [[ -x "$path" ]]; then
+        jobs+=("$(basename "$path")")
+      fi
+    done
+  fi
+  for id in "${jobs[@]}"; do
+    [[ "$id" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "invalid job ID: $id"
+    [[ -x "$repo/examples/jobs/$id" || -x "$jobs_dir/$id" ]] || die "no command for $id in examples/jobs or $jobs_dir"
+  done
+
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  build_jobrun "$tmp"
+  install -m 0755 "$tmp/jobrun" /usr/local/bin/jobrun
+  echo "installed /usr/local/bin/jobrun"
+
+  install -d -m 0755 "$jobs_dir"
+  for path in "$repo"/examples/jobs/*; do
+    if [[ -x "$path" ]]; then
+      install -m 0755 "$path" "$jobs_dir/"
+    fi
+  done
+  echo "installed demo commands to $jobs_dir"
+
+  write_env
+
+  install -m 0644 "$repo/deploy/systemd/jobrun@.service" "$repo/deploy/systemd/jobrun@.timer" "$unit_dir/"
+  systemctl daemon-reload
+  for id in "${jobs[@]}"; do
+    systemctl enable --now "jobrun@$id.timer"
+  done
+  systemctl list-timers 'jobrun@*' --no-pager
+}
+
+main "$@"
