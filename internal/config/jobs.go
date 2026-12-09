@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -18,6 +19,8 @@ const (
 	defaultStartGrace = time.Minute
 	maxJobNameLength  = 200
 )
+
+const maxJobDuration = math.MaxInt32 * time.Second
 
 var jobIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
@@ -153,6 +156,9 @@ func parseJobDuration(field, raw string) (time.Duration, error) {
 	}
 	if value%time.Second != 0 {
 		return 0, fmt.Errorf("%s %q must be whole seconds", field, raw)
+	}
+	if value > maxJobDuration {
+		return 0, fmt.Errorf("%s %q must be at most %s", field, raw, maxJobDuration)
 	}
 
 	return value, nil
