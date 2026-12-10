@@ -4,6 +4,7 @@ import { Geist } from "next/font/google";
 import Link from "next/link";
 import { ThemeProvider } from "next-themes";
 import {
+  MockDataBadge,
   TasksNavLink,
   ThemeToggle,
   UtcClock,
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 </nav>
               </div>
               <div className="flex items-center gap-2">
+                <MockDataBadge />
                 <UtcClock />
                 <ThemeToggle />
               </div>

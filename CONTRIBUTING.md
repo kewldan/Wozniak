@@ -300,14 +300,18 @@ Files are formatted on save: Go with `gofmt`, the web panel with Biome.
 
 ### Web panel data
 
-The panel uses contract-shaped mock data by default. Run `make web-dev`
-and open <http://localhost:3000> to browse jobs, run history and run
-details without the Go API.
+`make web-dev` uses contract-shaped mock data by default: open
+<http://localhost:3000> to browse jobs, run history and run details without
+the Go API. The header then shows a «Демо-данные» badge.
 
-Once the Go API is running, set `NEXT_PUBLIC_API_MODE=real` in the root
-`.env` and rebuild the Compose stack with `docker compose up -d --build`.
-Open the panel through nginx (port 8080 by default), which forwards
-`/api/` to Go. The setting is read when the web image is built.
+To develop against the Go API, run
+`cd web && NEXT_PUBLIC_API_MODE=real bun run dev`. The dev server forwards
+`/api/` to `http://localhost:8080` (`WOZNIAK_DEV_API_URL` changes it).
+
+The web image is built with `NEXT_PUBLIC_API_MODE=real` unless the root
+`.env` says otherwise. The value is read at build time, so rebuild with
+`docker compose up -d --build` after changing it. Any value other than
+`mock` or `real` fails the build. The panel refreshes its data every 10 s.
 
 Regenerate the panel's TypeScript API types after OpenAPI changes:
 

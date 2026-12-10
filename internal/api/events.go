@@ -1,11 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"regexp"
 	"time"
@@ -30,6 +32,11 @@ type EventRecorder interface {
 }
 
 func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
+	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
+		writeProblem(w, http.StatusUnsupportedMediaType, newProblem("Unsupported media type", http.StatusUnsupportedMediaType, apigen.ErrorCodeUnsupportedMediaType, "Content-Type must be application/json"))
+		return
+	}
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxEventBodyBytes+1))
 	if err != nil {
 		writeProblem(w, http.StatusBadRequest, newProblem("Invalid request body", http.StatusBadRequest, apigen.ErrorCodeInvalidJson, "request body could not be read"))
@@ -37,6 +44,15 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(body) > maxEventBodyBytes {
 		writeProblem(w, http.StatusRequestEntityTooLarge, newProblem("Payload too large", http.StatusRequestEntityTooLarge, apigen.ErrorCodePayloadTooLarge, "request body exceeds 16384 bytes"))
+		return
+	}
+
+	if !utf8.Valid(body) {
+		writeProblem(w, http.StatusBadRequest, newProblem("Invalid JSON", http.StatusBadRequest, apigen.ErrorCodeInvalidJson, "request body is not valid UTF-8"))
+		return
+	}
+	if bytes.Contains(body, []byte(`\u0000`)) {
+		writeProblem(w, http.StatusBadRequest, newProblem("Validation failed", http.StatusBadRequest, apigen.ErrorCodeValidationFailed, "strings must not contain NUL characters"))
 		return
 	}
 
@@ -60,12 +76,21 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusUnprocessableEntity, newProblem("Unknown job", http.StatusUnprocessableEntity, apigen.ErrorCodeUnknownJob, "job "+input.JobID+" is not configured"))
 			return
 		}
+		if errors.Is(err, store.ErrRunJobMismatch) {
+			writeProblem(w, http.StatusConflict, newProblem("Run belongs to another job", http.StatusConflict, apigen.ErrorCodeRunJobMismatch, "run "+input.RunID.String()+" already belongs to another job"))
+			return
+		}
 		log.Printf("event: record %s for run %s: %v", input.Type, input.RunID, err)
 		writeProblem(w, http.StatusInternalServerError, newProblem("Internal server error", http.StatusInternalServerError, apigen.ErrorCodeInternal, ""))
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, apigen.EventReceipt{
+	status := http.StatusCreated
+	if receipt.Duplicate {
+		status = http.StatusOK
+	}
+
+	writeJSON(w, status, apigen.EventReceipt{
 		RunId:      apigen.RunId(receipt.RunID),
 		Type:       apigen.EventReceiptType(receipt.Type),
 		ReceivedAt: receipt.ReceivedAt,
@@ -130,6 +155,14 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 		exitCode := int16(*present.ExitCode)
 		durationMs := *present.DurationMs
 
+		var resources *store.ResourceUsage
+		if finish.Resources != nil {
+			resources, err = resourceUsage(*finish.Resources)
+			if err != nil {
+				return store.EventInput{}, err
+			}
+		}
+
 		return store.EventInput{
 			RunID:      uuid.UUID(finish.RunId),
 			JobID:      finish.JobId,
@@ -139,6 +172,7 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 			Message:    finish.Message,
 			ExitCode:   &exitCode,
 			DurationMs: &durationMs,
+			Resources:  resources,
 			Payload:    payload,
 		}, nil
 

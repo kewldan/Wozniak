@@ -15,7 +15,7 @@ import {
 } from "@/lib/format-monitoring";
 
 export function RunDetails({ runId }: { runId: string }) {
-  const { data: run, error, isLoading, isValidating, mutate } = useRun(runId);
+  const { data: run, error, isLoading, mutate } = useRun(runId);
 
   return (
     <div className="space-y-5">
@@ -47,8 +47,7 @@ export function RunDetails({ runId }: { runId: string }) {
         <RequestError
           error={error}
           notFound="Запуск не найден."
-          retry={() => void mutate()}
-          retrying={isValidating}
+          retry={() => mutate()}
           stale={Boolean(run)}
         />
       )}

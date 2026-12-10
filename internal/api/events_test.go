@@ -18,6 +18,7 @@ import (
 type fakeRecorder struct {
 	jobErr    error
 	recordErr error
+	duplicate bool
 	inputs    []store.EventInput
 }
 
@@ -31,7 +32,12 @@ func (f *fakeRecorder) RecordEvent(ctx context.Context, in store.EventInput) (st
 
 	f.inputs = append(f.inputs, in)
 
-	return store.EventReceipt{RunID: in.RunID, Type: in.Type, ReceivedAt: time.Now().UTC()}, nil
+	return store.EventReceipt{
+		RunID:      in.RunID,
+		Type:       in.Type,
+		ReceivedAt: time.Now().UTC(),
+		Duplicate:  f.duplicate,
+	}, nil
 }
 
 const (
@@ -218,11 +224,23 @@ func TestEventBodyTooLarge(t *testing.T) {
 	}
 }
 
+const testToken = "test-token-0123456789abcdef0123456789ab"
+
 func postEvent(t *testing.T, recorder EventRecorder, body string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	server := New(nil, recorder)
+	return postEventWithHeader(t, recorder, "Bearer "+testToken, body)
+}
+
+func postEventWithHeader(t *testing.T, recorder EventRecorder, authorization string, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	server := New(nil, recorder, testToken)
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	if authorization != "" {
+		request.Header.Set("Authorization", authorization)
+	}
 	rec := httptest.NewRecorder()
 
 	server.Handler().ServeHTTP(rec, request)
@@ -263,5 +281,222 @@ func TestEventFinishWithoutDuration(t *testing.T) {
 	}
 	if len(recorder.inputs) != 0 {
 		t.Error("a finish without duration_ms must not be stored")
+	}
+}
+
+func TestEventAuthorization(t *testing.T) {
+	tests := []struct {
+		name          string
+		authorization string
+		wantStatus    int
+		wantCode      apigen.ErrorCode
+	}{
+		{
+			name:       "no header",
+			wantStatus: http.StatusUnauthorized,
+			wantCode:   apigen.ErrorCodeUnauthorized,
+		},
+		{
+			name:          "empty bearer",
+			authorization: "Bearer ",
+			wantStatus:    http.StatusUnauthorized,
+			wantCode:      apigen.ErrorCodeUnauthorized,
+		},
+		{
+			name:          "basic auth",
+			authorization: "Basic dXNlcjpwYXNz",
+			wantStatus:    http.StatusUnauthorized,
+			wantCode:      apigen.ErrorCodeUnauthorized,
+		},
+		{
+			name:          "wrong token",
+			authorization: "Bearer 0123456789abcdef0123456789abcdef",
+			wantStatus:    http.StatusUnauthorized,
+			wantCode:      apigen.ErrorCodeUnauthorized,
+		},
+		{
+			name:          "correct token",
+			authorization: "Bearer " + testToken,
+			wantStatus:    http.StatusCreated,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := &fakeRecorder{}
+
+			rec := postEventWithHeader(t, recorder, tt.authorization, startBody)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d, body = %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+
+			if tt.wantCode != "" {
+				var problem apigen.Problem
+				if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+					t.Fatalf("decode problem: %v", err)
+				}
+				if problem.Code != tt.wantCode {
+					t.Errorf("code = %q, want %q", problem.Code, tt.wantCode)
+				}
+			}
+
+			if tt.wantStatus == http.StatusUnauthorized {
+				if got := rec.Header().Get("WWW-Authenticate"); got != "Bearer" {
+					t.Errorf("WWW-Authenticate = %q, want Bearer", got)
+				}
+			}
+
+			wantRecorded := 0
+			if tt.wantStatus == http.StatusCreated {
+				wantRecorded = 1
+			}
+			if len(recorder.inputs) != wantRecorded {
+				t.Errorf("recorded %d events, want %d", len(recorder.inputs), wantRecorded)
+			}
+		})
+	}
+}
+
+func TestEventDuplicate(t *testing.T) {
+	recorder := &fakeRecorder{duplicate: true}
+
+	rec := postEvent(t, recorder, finishBody)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusOK, rec.Body)
+	}
+
+	var receipt apigen.EventReceipt
+	if err := json.Unmarshal(rec.Body.Bytes(), &receipt); err != nil {
+		t.Fatalf("decode receipt: %v", err)
+	}
+	if !receipt.Duplicate {
+		t.Error("receipt.duplicate = false, want true")
+	}
+}
+
+func TestEventUnknownType(t *testing.T) {
+	body := `{"type":"pause","job_id":"nightly-backup","run_id":"019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61","occurred_at":"2026-11-20T03:00:00Z"}`
+	recorder := &fakeRecorder{}
+
+	rec := postEvent(t, recorder, body)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d, body = %s", rec.Code, http.StatusBadRequest, rec.Body)
+	}
+
+	var problem apigen.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if problem.Code != apigen.ErrorCodeValidationFailed {
+		t.Errorf("code = %q, want %q", problem.Code, apigen.ErrorCodeValidationFailed)
+	}
+	if problem.Detail == nil || !strings.Contains(*problem.Detail, "start or finish") {
+		t.Errorf("detail = %v, want it to name the allowed types", problem.Detail)
+	}
+	if len(recorder.inputs) != 0 {
+		t.Error("an event with an unknown type must not be stored")
+	}
+}
+
+func postEventWithContentType(t *testing.T, contentType string, body string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	server := New(nil, &fakeRecorder{}, testToken)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+testToken)
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+
+	server.Handler().ServeHTTP(rec, request)
+
+	return rec
+}
+
+func problemCode(t *testing.T, rec *httptest.ResponseRecorder) apigen.ErrorCode {
+	t.Helper()
+
+	var problem apigen.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+
+	return problem.Code
+}
+
+func TestEventContentType(t *testing.T) {
+	tests := []struct {
+		contentType string
+		wantStatus  int
+	}{
+		{"application/json", http.StatusCreated},
+		{"application/json; charset=utf-8", http.StatusCreated},
+		{"", http.StatusUnsupportedMediaType},
+		{"text/plain", http.StatusUnsupportedMediaType},
+		{"application/x-www-form-urlencoded", http.StatusUnsupportedMediaType},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.contentType, func(t *testing.T) {
+			rec := postEventWithContentType(t, tt.contentType, startBody)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if tt.wantStatus == http.StatusUnsupportedMediaType && problemCode(t, rec) != apigen.ErrorCodeUnsupportedMediaType {
+				t.Errorf("code = %q, want %q", problemCode(t, rec), apigen.ErrorCodeUnsupportedMediaType)
+			}
+		})
+	}
+}
+
+func TestEventRejectsTextPostgresCannotStore(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     string
+		wantCode apigen.ErrorCode
+	}{
+		{
+			name:     "invalid UTF-8",
+			body:     strings.Replace(startBody, "vm-01", "vm-\xff", 1),
+			wantCode: apigen.ErrorCodeInvalidJson,
+		},
+		{
+			name:     "NUL in message",
+			body:     strings.Replace(finishBody, "pg_dump", `pg\u0000dump`, 1),
+			wantCode: apigen.ErrorCodeValidationFailed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := &fakeRecorder{}
+			rec := postEvent(t, recorder, tt.body)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+			}
+			if code := problemCode(t, rec); code != tt.wantCode {
+				t.Errorf("code = %q, want %q", code, tt.wantCode)
+			}
+			if len(recorder.inputs) != 0 {
+				t.Error("rejected event must not be stored")
+			}
+		})
+	}
+}
+
+func TestEventRunJobMismatch(t *testing.T) {
+	rec := postEvent(t, &fakeRecorder{recordErr: store.ErrRunJobMismatch}, finishBody)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusConflict)
+	}
+	if code := problemCode(t, rec); code != apigen.ErrorCodeRunJobMismatch {
+		t.Errorf("code = %q, want %q", code, apigen.ErrorCodeRunJobMismatch)
 	}
 }

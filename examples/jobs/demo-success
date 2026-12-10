@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+echo "demo-success: building the report"
+sleep 3
+echo "demo-success: report ready"

@@ -1,15 +1,17 @@
-/** biome-ignore-all lint/a11y/noRedundantRoles: Explicit table roles preserve semantics when mobile rows use CSS grid. */
 "use client";
 
 import Link from "next/link";
 import { useState } from "react";
 import {
+  isLateFinish,
+  LateMark,
   MobileColumnLabel,
   PageMessage,
   RequestError,
   StatusBadge,
 } from "@/components/monitoring";
 import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api-client";
 import { useJob, useJobRuns } from "@/lib/api-hooks";
 import {
   formatInterval,
@@ -18,7 +20,7 @@ import {
 } from "@/lib/format-monitoring";
 
 export function JobDetails({ jobId }: { jobId: string }) {
-  const { data: job, error, isLoading, isValidating, mutate } = useJob(jobId);
+  const { data: job, error, isLoading, mutate } = useJob(jobId);
 
   return (
     <div className="space-y-5">
@@ -31,8 +33,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
         <RequestError
           error={error}
           notFound="Задача не найдена."
-          retry={() => void mutate()}
-          retrying={isValidating}
+          retry={() => mutate()}
           stale={Boolean(job)}
         />
       )}
@@ -48,6 +49,11 @@ export function JobDetails({ jobId }: { jobId: string }) {
             <p className="text-muted-foreground mt-1 text-sm wrap-anywhere">
               {job.id}
             </p>
+            {isLateFinish(job.last_run) && (
+              <p className="mt-1">
+                <LateMark>Последний запуск завершён с опозданием</LateMark>
+              </p>
+            )}
           </div>
 
           <section className="space-y-3">
@@ -76,32 +82,42 @@ export function JobDetails({ jobId }: { jobId: string }) {
             </dl>
           </section>
 
-          <RunHistory key={jobId} jobId={jobId} />
+          <RunHistory key={jobId} jobId={jobId} hasJobError={Boolean(error)} />
         </>
       )}
     </div>
   );
 }
 
-function RunHistory({ jobId }: { jobId: string }) {
+function RunHistory({
+  jobId,
+  hasJobError,
+}: {
+  jobId: string;
+  hasJobError: boolean;
+}) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1) ?? null;
-  const { data, error, isLoading, isValidating, mutate } = useJobRuns(
-    jobId,
-    cursor,
-  );
-  const nextCursor = data?.next_cursor;
+  const { data, error, isLoading, mutate } = useJobRuns(jobId, cursor);
+  const nextCursor = isLoading || error ? null : data?.next_cursor;
+  const staleCursor =
+    error instanceof ApiError && error.code === "invalid_cursor";
 
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">История запусков</h2>
       {isLoading && !error && <PageMessage>Загрузка истории…</PageMessage>}
-      {error && (
+      {error && !hasJobError && (
         <RequestError
           error={error}
           notFound="История запусков не найдена."
-          retry={() => void mutate()}
-          retrying={isValidating}
+          retry={async () => {
+            if (staleCursor) {
+              setCursors([]);
+              return;
+            }
+            await mutate();
+          }}
           stale={Boolean(data?.items.length)}
         />
       )}
@@ -184,9 +200,9 @@ function RunHistory({ jobId }: { jobId: string }) {
                   <td role="cell" className="px-5 py-4">
                     <MobileColumnLabel>Результат</MobileColumnLabel>
                     <StatusBadge state={run.status} />
-                    {run.late && run.finished_at && (
-                      <div className="mt-1 text-xs text-amber-900 dark:text-amber-200">
-                        Завершено с опозданием
+                    {isLateFinish(run) && (
+                      <div className="mt-1">
+                        <LateMark>Завершено с опозданием</LateMark>
                       </div>
                     )}
                   </td>

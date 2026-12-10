@@ -13,7 +13,10 @@ import (
 	"github.com/kewldan/Wozniak/internal/monitor"
 )
 
-var ErrJobNotFound = errors.New("job not found")
+var (
+	ErrJobNotFound    = errors.New("job not found")
+	ErrRunJobMismatch = errors.New("run belongs to another job")
+)
 
 type EventInput struct {
 	RunID      uuid.UUID
@@ -24,6 +27,7 @@ type EventInput struct {
 	Message    *string
 	ExitCode   *int16
 	DurationMs *int64
+	Resources  *ResourceUsage
 	Payload    []byte
 }
 
@@ -63,12 +67,19 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		return EventReceipt{}, fmt.Errorf("get job %q: %w", in.JobID, err)
 	}
 
+	if err := queries.LockRun(ctx, in.RunID); err != nil {
+		return EventReceipt{}, fmt.Errorf("lock run %s: %w", in.RunID, err)
+	}
+
 	var existing Run
 	found := true
 
 	stored, err := queries.GetRunForUpdate(ctx, in.RunID)
 	switch {
 	case err == nil:
+		if stored.JobID != in.JobID {
+			return EventReceipt{}, ErrRunJobMismatch
+		}
 		existing = stored
 	case errors.Is(err, pgx.ErrNoRows):
 		found = false
@@ -103,6 +114,11 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		if err != nil {
 			return EventReceipt{}, fmt.Errorf("save run %s: %w", in.RunID, err)
 		}
+		if in.Type == "finish" && in.Resources != nil {
+			if err := saveResources(ctx, queries, row, in.Resources); err != nil {
+				return EventReceipt{}, fmt.Errorf("save resources of run %s: %w", in.RunID, err)
+			}
+		}
 	}
 
 	if _, err := queries.InsertEvent(ctx, InsertEventParams{
@@ -120,12 +136,26 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		return EventReceipt{}, fmt.Errorf("commit event: %w", err)
 	}
 
+	if !applied {
+		receivedAt = firstReceivedAt(row, in.Type, receivedAt)
+	}
+
 	return EventReceipt{
 		RunID:      in.RunID,
 		Type:       in.Type,
 		ReceivedAt: receivedAt,
 		Duplicate:  !applied,
 	}, nil
+}
+
+func firstReceivedAt(row Run, eventType string, fallback time.Time) time.Time {
+	switch {
+	case eventType == "start" && row.StartReceivedAt != nil:
+		return row.StartReceivedAt.UTC()
+	case eventType == "finish" && row.FinishReceivedAt != nil:
+		return row.FinishReceivedAt.UTC()
+	}
+	return fallback
 }
 
 func applyEvent(existing Run, in EventInput, settings monitor.Settings, receivedAt time.Time) (Run, bool, error) {

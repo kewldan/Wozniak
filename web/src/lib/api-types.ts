@@ -112,6 +112,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get CPU and memory usage of one run over time
+         * @description Without resource data the totals are `null` and `samples` is empty.
+         */
+        get: operations["getRunMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Duration and peak usage of the latest finished runs
+         * @description One point per finished run, oldest first.
+         */
+        get: operations["getJobTrend"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run counts, duration and resource usage per hour or day
+         * @description UTC buckets over `[from, to)`, empty ones omitted. Default range: 48
+         *     hours for `hour`, 30 days for `day`; maximum 31 and 400 days.
+         */
+        get: operations["getJobStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -194,12 +255,43 @@ export interface components {
              * @description Command run time measured by jobrun (monotonic clock).
              */
             duration_ms: number;
+            resources?: components["schemas"]["ResourceUsage"];
         } & {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             type: "finish";
+        };
+        /** @description CPU and memory usage of the command (Linux only). */
+        ResourceUsage: {
+            /**
+             * Format: int64
+             * @description User plus system CPU time.
+             */
+            cpu_time_ms: number;
+            /** Format: int64 */
+            peak_rss_bytes: number;
+            sample_interval_ms: number;
+            /** @description Increasing `offset_ms`, non-decreasing `cpu_time_ms`. */
+            samples: components["schemas"]["ResourceSample"][];
+        };
+        ResourceSample: {
+            /**
+             * Format: int64
+             * @description Time since the command started.
+             */
+            offset_ms: number;
+            /**
+             * Format: int64
+             * @description Cumulative CPU time.
+             */
+            cpu_time_ms: number;
+            /**
+             * Format: int64
+             * @description Resident set size at this moment.
+             */
+            rss_bytes: number;
         };
         EventReceipt: {
             run_id: components["schemas"]["RunId"];
@@ -348,6 +440,85 @@ export interface components {
             items: components["schemas"]["Run"][];
             /** @description Cursor for the next page; `null` on the last page. */
             next_cursor: string | null;
+        };
+        RunMetrics: {
+            run_id: components["schemas"]["RunId"];
+            job_id: components["schemas"]["JobId"];
+            /** Format: int64 */
+            cpu_time_ms: number | null;
+            /** Format: int64 */
+            peak_rss_bytes: number | null;
+            sample_interval_ms: number | null;
+            samples: components["schemas"]["MetricSample"][];
+        };
+        MetricSample: {
+            /**
+             * Format: date-time
+             * @description Server time of the sample.
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description Time since the command started.
+             */
+            offset_ms: number;
+            /**
+             * Format: double
+             * @description Since the previous sample, percent of one core.
+             */
+            cpu_percent: number;
+            /** Format: int64 */
+            rss_bytes: number;
+        };
+        TrendPoint: {
+            run_id: components["schemas"]["RunId"];
+            /** Format: date-time */
+            finished_at: string;
+            /** @enum {string} */
+            status: "succeeded" | "failed";
+            late: boolean;
+            exit_code: number;
+            /** Format: int64 */
+            duration_ms: number;
+            /** Format: int64 */
+            cpu_time_ms: number | null;
+            /** Format: double */
+            avg_cpu_percent: number | null;
+            /** Format: int64 */
+            peak_rss_bytes: number | null;
+        };
+        JobTrend: {
+            job_id: components["schemas"]["JobId"];
+            items: components["schemas"]["TrendPoint"][];
+        };
+        /**
+         * @default hour
+         * @enum {string}
+         */
+        StatsBucketSize: "hour" | "day";
+        StatsBucket: {
+            /** Format: date-time */
+            bucket_start: string;
+            runs: number;
+            failed: number;
+            late: number;
+            /** Format: int64 */
+            avg_duration_ms: number | null;
+            /** Format: int64 */
+            max_duration_ms: number | null;
+            /** Format: double */
+            avg_cpu_percent: number | null;
+            /** Format: int64 */
+            max_rss_bytes: number | null;
+        };
+        JobStats: {
+            job_id: components["schemas"]["JobId"];
+            bucket: components["schemas"]["StatsBucketSize"];
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            items: components["schemas"]["StatsBucket"][];
         };
         Health: {
             /** @enum {string} */
@@ -861,6 +1032,175 @@ export interface operations {
                     "application/json": components["schemas"]["RunDetail"];
                 };
             };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getRunMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: components["schemas"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resource usage of the run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "run_id": "019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61",
+                     *       "job_id": "nightly-backup",
+                     *       "cpu_time_ms": 9120,
+                     *       "peak_rss_bytes": 73400320,
+                     *       "sample_interval_ms": 5000,
+                     *       "samples": [
+                     *         {
+                     *           "at": "2026-11-20T03:00:05.531Z",
+                     *           "offset_ms": 5001,
+                     *           "cpu_percent": 58.99,
+                     *           "rss_bytes": 41943040
+                     *         },
+                     *         {
+                     *           "at": "2026-11-20T03:00:10.533Z",
+                     *           "offset_ms": 10003,
+                     *           "cpu_percent": 61.18,
+                     *           "rss_bytes": 73400320
+                     *         },
+                     *         {
+                     *           "at": "2026-11-20T03:00:15.534Z",
+                     *           "offset_ms": 15004,
+                     *           "cpu_percent": 61.79,
+                     *           "rss_bytes": 52428800
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RunMetrics"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getJobTrend: {
+        parameters: {
+            query?: {
+                /** @description Number of latest finished runs. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trend points. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "job_id": "nightly-backup",
+                     *       "items": [
+                     *         {
+                     *           "run_id": "019a9c8a-2b11-7f05-8d3a-c1e47b90f2d8",
+                     *           "finished_at": "2026-11-19T03:41:12.300Z",
+                     *           "status": "succeeded",
+                     *           "late": true,
+                     *           "exit_code": 0,
+                     *           "duration_ms": 2471790,
+                     *           "cpu_time_ms": null,
+                     *           "avg_cpu_percent": null,
+                     *           "peak_rss_bytes": null
+                     *         },
+                     *         {
+                     *           "run_id": "019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61",
+                     *           "finished_at": "2026-11-20T03:00:16.130Z",
+                     *           "status": "succeeded",
+                     *           "late": false,
+                     *           "exit_code": 0,
+                     *           "duration_ms": 15608,
+                     *           "cpu_time_ms": 9120,
+                     *           "avg_cpu_percent": 58.43,
+                     *           "peak_rss_bytes": 73400320
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["JobTrend"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getJobStats: {
+        parameters: {
+            query?: {
+                bucket?: components["schemas"]["StatsBucketSize"];
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Buckets in ascending order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "job_id": "nightly-backup",
+                     *       "bucket": "day",
+                     *       "from": "2026-11-19T00:00:00.000Z",
+                     *       "to": "2026-11-21T00:00:00.000Z",
+                     *       "items": [
+                     *         {
+                     *           "bucket_start": "2026-11-19T00:00:00.000Z",
+                     *           "runs": 1,
+                     *           "failed": 0,
+                     *           "late": 1,
+                     *           "avg_duration_ms": 2471790,
+                     *           "max_duration_ms": 2471790,
+                     *           "avg_cpu_percent": null,
+                     *           "max_rss_bytes": null
+                     *         },
+                     *         {
+                     *           "bucket_start": "2026-11-20T00:00:00.000Z",
+                     *           "runs": 1,
+                     *           "failed": 0,
+                     *           "late": 0,
+                     *           "avg_duration_ms": 15608,
+                     *           "max_duration_ms": 15608,
+                     *           "avg_cpu_percent": 60.65,
+                     *           "max_rss_bytes": 73400320
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["JobStats"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };

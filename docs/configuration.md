@@ -68,7 +68,36 @@ them inline. The CLI reads the process environment and does not load dotenv
 files. Missing or blank variables are reported by name in stderr. The command
 still runs and its exit code is preserved. The systemd environment file is optional.
 
+Delivery: each event is retried on network errors and HTTP 408, 429, 500,
+502, 503 and 504 with backoff from 0.5 s doubling up to 5 s, for at most
+10 s for the start and 1 minute for the finish, so a server or proxy
+restart does not lose the finish. Other errors are printed once with the
+problem `code` from the response. The command gets the same environment
+without `WOZNIAK_TOKEN`. SIGINT, SIGTERM and SIGHUP are passed to the
+command; jobrun waits for it and reports `128 + signal` as usual.
+
 Use `jobrun <job-id> -- <command> [args...]`. The job ID follows the same
 format as the jobs configuration above. `jobrun -h` and `jobrun --help` show
 help. Invalid usage, including an invalid ID, missing separator or missing
 command, returns exit code `2`.
+
+## Demo jobs
+
+[`examples/jobs`](../examples/jobs) holds one command per demo job in
+[`config/jobs.example.yaml`](../config/jobs.example.yaml). Each file is named
+after its job ID, so `jobrun@.service` finds it in `/usr/local/lib/wozniak/jobs`.
+
+| Job | Command | Expected result |
+|-----|---------|-----------------|
+| `demo-success` | Works 3 s, exits `0` | `succeeded` |
+| `demo-failure` | Prints an error to stderr, exits `3` | `failed`, exit code `3` |
+| `demo-slow` | Sleeps 45 s with `max_duration: 30s` | `finish_overdue` after 30 s, then `succeeded` with `late: true` |
+
+Run one by hand from the repository root:
+
+```sh
+jobrun demo-failure -- examples/jobs/demo-failure
+```
+
+`nightly-backup` has no command: it shows a job that never starts and turns
+`start_overdue` once `start_interval` plus `start_grace` pass.

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { ApiError } from "@/lib/api-client";
 import type { components } from "@/lib/api-types";
 
@@ -61,6 +61,20 @@ export function RunStatusText({ state }: { state: RunStatus }) {
   return <span className={`font-medium ${text}`}>{label}</span>;
 }
 
+export function isLateFinish(
+  run: { late: boolean; finished_at: string | null } | null,
+) {
+  return Boolean(run?.late && run.finished_at !== null);
+}
+
+export function LateMark({ children }: { children: ReactNode }) {
+  return (
+    <span className="text-xs text-amber-900 dark:text-amber-200">
+      {children}
+    </span>
+  );
+}
+
 export function PageMessage({
   children,
   role = "status",
@@ -83,15 +97,25 @@ export function RequestError({
   notFound,
   retry,
   stale = false,
-  retrying = false,
 }: {
   error: unknown;
   notFound?: string;
-  retry: () => void;
+  retry: () => Promise<unknown>;
   stale?: boolean;
-  retrying?: boolean;
 }) {
-  const missing = error instanceof ApiError && error.status === 404 && notFound;
+  const [retrying, setRetrying] = useState(false);
+  const missing =
+    error instanceof ApiError && error.code === "not_found" && notFound;
+
+  async function retryRequest() {
+    setRetrying(true);
+    try {
+      await retry();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   return (
     <PageMessage role="alert">
       <span className="font-medium">
@@ -103,7 +127,7 @@ export function RequestError({
           type="button"
           className="text-link min-h-9 px-1 font-medium underline underline-offset-4 disabled:opacity-65"
           disabled={retrying}
-          onClick={retry}
+          onClick={retryRequest}
         >
           {retrying ? "Проверяем…" : "Повторить"}
         </button>

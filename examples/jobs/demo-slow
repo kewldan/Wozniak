@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+echo "demo-slow: started, will take 45 seconds"
+sleep 45
+echo "demo-slow: finished"

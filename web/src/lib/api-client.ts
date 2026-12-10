@@ -2,14 +2,33 @@ import type { components } from "./api-types";
 import { mockJobs, mockRuns } from "./mocks";
 
 type Schemas = components["schemas"];
-const useMocks = process.env.NEXT_PUBLIC_API_MODE !== "real";
+export const apiMode =
+  process.env.NEXT_PUBLIC_API_MODE === "real" ? "real" : "mock";
+const useMocks = apiMode === "mock";
 const jobsPath = "/api/v1/jobs";
 const runsPageSize = 10;
 const requestTimeout = 8_000;
 
+type ErrorCode = Schemas["ErrorCode"];
+
 export class ApiError extends Error {
-  constructor(public readonly status: number) {
-    super(`HTTP ${status}`);
+  constructor(
+    public readonly status: number,
+    public readonly code: ErrorCode | null = null,
+  ) {
+    super(code ? `HTTP ${status} ${code}` : `HTTP ${status}`);
+  }
+}
+
+async function problemCode(response: Response): Promise<ErrorCode | null> {
+  if (!response.headers.get("Content-Type")?.includes("json")) {
+    return null;
+  }
+  try {
+    const problem: Partial<Schemas["Problem"]> = await response.json();
+    return problem.code ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -20,7 +39,7 @@ async function getJson<T>(path: string): Promise<T> {
     signal: AbortSignal.timeout(requestTimeout),
   });
   if (!response.ok) {
-    throw new ApiError(response.status);
+    throw new ApiError(response.status, await problemCode(response));
   }
   return response.json();
 }
@@ -36,7 +55,7 @@ export async function getJob(jobId: string): Promise<Schemas["Job"]> {
 
   const job = mockJobs.items.find((item) => item.id === jobId);
   if (!job) {
-    throw new ApiError(404);
+    throw new ApiError(404, "not_found");
   }
   return job;
 }
@@ -59,7 +78,7 @@ export async function getJobRuns(
   const offset =
     cursor === null ? 0 : runs.findIndex((run) => run.run_id === cursor) + 1;
   if (cursor !== null && offset === 0) {
-    throw new ApiError(400);
+    throw new ApiError(400, "invalid_cursor");
   }
   const page = runs.slice(offset, offset + runsPageSize);
   return {
@@ -76,7 +95,7 @@ export async function getRun(runId: string): Promise<Schemas["RunDetail"]> {
 
   const run = mockRuns.find((item) => item.run_id === runId);
   if (!run) {
-    throw new ApiError(404);
+    throw new ApiError(404, "not_found");
   }
   return run;
 }

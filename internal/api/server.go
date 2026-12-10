@@ -10,24 +10,43 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kewldan/Wozniak/internal/apigen"
+	"github.com/kewldan/Wozniak/internal/store"
 )
 
 const healthTimeout = 2 * time.Second
 
 type Server struct {
-	pool   *pgxpool.Pool
-	events EventRecorder
+	pool    *pgxpool.Pool
+	events  EventRecorder
+	metrics MetricsReader
+	panel   PanelReader
+	token   string
 }
 
-func New(pool *pgxpool.Pool, events EventRecorder) *Server {
-	return &Server{pool: pool, events: events}
+func New(pool *pgxpool.Pool, events EventRecorder, token string) *Server {
+	queries := store.New(pool)
+
+	return &Server{
+		pool:    pool,
+		events:  events,
+		metrics: queries,
+		panel:   queries,
+		token:   token,
+	}
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	mux.HandleFunc("GET /api/healthz", s.handleHealth)
-	mux.HandleFunc("POST /api/v1/events", s.handleEvent)
+	mux.Handle("POST /api/v1/events", s.requireToken(http.HandlerFunc(s.handleEvent)))
+	mux.HandleFunc("GET /api/v1/runs/{run_id}/metrics", s.handleRunMetrics)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}/trend", s.handleJobTrend)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}/stats", s.handleJobStats)
+	mux.HandleFunc("GET /api/v1/jobs", s.handleListJobs)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}", s.handleGetJob)
+	mux.HandleFunc("GET /api/v1/jobs/{job_id}/runs", s.handleListRuns)
+	mux.HandleFunc("GET /api/v1/runs/{run_id}", s.handleGetRun)
 
 	return mux
 }

@@ -1,8 +1,9 @@
-/** biome-ignore-all lint/a11y/noRedundantRoles: Explicit table roles preserve semantics when mobile rows use CSS grid. */
 "use client";
 
 import Link from "next/link";
 import {
+  isLateFinish,
+  LateMark,
   MobileColumnLabel,
   PageMessage,
   RequestError,
@@ -17,7 +18,7 @@ import {
 } from "@/lib/format-monitoring";
 
 export default function Home() {
-  const { data, error, isLoading, isValidating, mutate } = useJobs();
+  const { data, error, isLoading, mutate } = useJobs();
 
   return (
     <div className="space-y-6">
@@ -29,8 +30,7 @@ export default function Home() {
       {error && (
         <RequestError
           error={error}
-          retry={() => void mutate()}
-          retrying={isValidating}
+          retry={() => mutate()}
           stale={Boolean(data?.items.length)}
         />
       )}
@@ -74,7 +74,7 @@ export default function Home() {
                   scope="col"
                   className="px-5 py-3.5 font-semibold"
                 >
-                  Следующий старт (UTC)
+                  Старт не позже (UTC)
                 </th>
               </tr>
             </thead>
@@ -121,6 +121,9 @@ export default function Home() {
                             {run.duration_ms !== null &&
                               ` · ${formatDuration(run.duration_ms)}`}
                           </div>
+                          {isLateFinish(run) && (
+                            <LateMark>Завершено с опозданием</LateMark>
+                          )}
                         </div>
                       ) : (
                         <span className="text-muted-foreground">
@@ -130,7 +133,7 @@ export default function Home() {
                     </td>
                     <td role="cell" className="px-5 py-3.5 whitespace-nowrap">
                       <MobileColumnLabel>
-                        Следующий старт (UTC)
+                        Старт не позже (UTC)
                       </MobileColumnLabel>
                       <CompactTimestamp
                         value={job.next_start_due_at}
