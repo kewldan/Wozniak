@@ -77,4 +77,3 @@ The command still runs and jobrun returns the command's exit code.
 | Fedor Fomenko | MrFome14        | Frontend development      |
 | Petr Khrapov | k7ndcat        | Backend development     |
 | Maria Shushpanova | Kalaymaga | Backend development |
-| Bogdan Fominykh | qwerty1221ytrewq | Backend & Infrastructure |
