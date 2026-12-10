@@ -47,7 +47,7 @@ func NewEventService(pool *pgxpool.Pool) *EventService {
 }
 
 func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventReceipt, error) {
-	receivedAt := time.Now().UTC()
+	receivedAt := time.Now().UTC().Truncate(time.Microsecond)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
