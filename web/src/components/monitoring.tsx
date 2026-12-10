@@ -61,6 +61,20 @@ export function RunStatusText({ state }: { state: RunStatus }) {
   return <span className={`font-medium ${text}`}>{label}</span>;
 }
 
+export function isLateFinish(
+  run: { late: boolean; finished_at: string | null } | null,
+) {
+  return Boolean(run?.late && run.finished_at !== null);
+}
+
+export function LateMark({ children }: { children: ReactNode }) {
+  return (
+    <span className="text-xs text-amber-900 dark:text-amber-200">
+      {children}
+    </span>
+  );
+}
+
 export function PageMessage({
   children,
   role = "status",
@@ -87,7 +101,7 @@ export function RequestError({
   notFound?: string;
   retry: () => void;
 }) {
-  if (error instanceof ApiError && error.status === 404 && notFound) {
+  if (error instanceof ApiError && error.code === "not_found" && notFound) {
     return <PageMessage role="alert">{notFound}</PageMessage>;
   }
 

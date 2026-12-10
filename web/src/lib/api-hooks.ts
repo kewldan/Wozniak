@@ -2,6 +2,8 @@ import useSWR from "swr";
 import { ApiError, getJob, getJobRuns, getJobs, getRun } from "./api-client";
 
 const options = {
+  refreshInterval: 10_000,
+  keepPreviousData: true,
   shouldRetryOnError: (error: unknown) =>
     !(error instanceof ApiError && error.status >= 400 && error.status < 500),
 };

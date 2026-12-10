@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import {
+  isLateFinish,
+  LateMark,
   PageMessage,
   RequestError,
   StatusBadge,
 } from "@/components/monitoring";
 import { Button } from "@/components/ui/button";
+import { ApiError } from "@/lib/api-client";
 import { useJob, useJobRuns } from "@/lib/api-hooks";
 import {
   formatInterval,
@@ -42,6 +45,11 @@ export function JobDetails({ jobId }: { jobId: string }) {
               <StatusBadge state={job.state} />
             </div>
             <p className="text-muted-foreground mt-1 text-sm">{job.id}</p>
+            {isLateFinish(job.last_run) && (
+              <p className="mt-1">
+                <LateMark>Последний запуск завершён с опозданием</LateMark>
+              </p>
+            )}
           </div>
 
           <section className="space-y-3">
@@ -82,12 +90,19 @@ function RunHistory({ jobId }: { jobId: string }) {
   const cursor = cursors.at(-1) ?? null;
   const { data, error, isLoading, mutate } = useJobRuns(jobId, cursor);
   const nextCursor = data?.next_cursor;
+  const staleCursor =
+    error instanceof ApiError && error.code === "invalid_cursor";
 
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">История запусков</h2>
       {isLoading && <PageMessage>Загрузка истории…</PageMessage>}
-      {error && <RequestError error={error} retry={() => void mutate()} />}
+      {error && (
+        <RequestError
+          error={error}
+          retry={() => (staleCursor ? setCursors([]) : void mutate())}
+        />
+      )}
       {data && data.items.length === 0 && (
         <PageMessage>У этой задачи пока нет запусков.</PageMessage>
       )}
@@ -134,9 +149,9 @@ function RunHistory({ jobId }: { jobId: string }) {
                   </th>
                   <td className="px-5 py-4">
                     <StatusBadge state={run.status} />
-                    {run.late && run.finished_at && (
-                      <div className="mt-1 text-xs text-amber-900 dark:text-amber-200">
-                        Завершено с опозданием
+                    {isLateFinish(run) && (
+                      <div className="mt-1">
+                        <LateMark>Завершено с опозданием</LateMark>
                       </div>
                     )}
                   </td>
