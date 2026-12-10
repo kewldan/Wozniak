@@ -18,7 +18,13 @@ unchanged, so the same paths work through the Compose stack
 | `GET`  | `/api/v1/runs/{run_id}/metrics` | panel | CPU and memory of a run over time |
 | `GET`  | `/api/v1/jobs/{job_id}/trend` | panel | Duration and peak usage per finished run |
 | `GET`  | `/api/v1/jobs/{job_id}/stats` | panel | Runs, durations, CPU and memory per hour or day |
+| `GET`  | `/api/v1/hosts` | panel | Machines and the state of their agents |
+| `GET`  | `/api/v1/hosts/{host}` | panel | One machine |
 | `GET`  | `/api/v1/health` | Docker, monitoring | Server and database are up |
+
+[`agent.yaml`](agent.yaml) describes the other direction: what the server
+reads from `jobrun agent` on each machine (`GET /healthz`). See
+[Push and pull](#push-and-pull).
 
 After every change to the spec, lint it and regenerate the Go code:
 
@@ -30,8 +36,28 @@ make api-lint
 make generate-api
 ```
 
-Commit the regenerated `internal/apigen/apigen.gen.go` together with the
-spec.
+Commit the regenerated `internal/apigen/apigen.gen.go` and
+`internal/agentapi/agentapi.gen.go` together with the specs.
+
+## Push and pull
+
+| Data | Direction | Why |
+|------|-----------|-----|
+| Run start and finish, run resource usage | push: `jobrun` → `POST /api/v1/events` | A run is a short event with an exact time; between runs there is no process to ask |
+| Agent health | pull: server → `GET /healthz` on each agent | A machine lives all the time; the server decides when to ask and tells a stopped agent from a machine that does not answer |
+
+The agent only returns data and accepts no commands. The server polls every
+machine in the `hosts` section of its configuration every 15 s with a 3 s
+timeout and changes the machine state after two failed polls in a row, see
+`HostState` in [`openapi.yaml`](openapi.yaml).
+
+```bash
+curl -s http://127.0.0.1:9105/healthz -H "Authorization: Bearer $WOZNIAK_AGENT_TOKEN"
+```
+
+```json
+{"host":"m3105","version":"v1.0.0","started_at":"2026-12-10T09:14:05Z","agent_time":"2026-12-10T12:00:00Z"}
+```
 
 ## Events
 

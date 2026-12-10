@@ -173,6 +173,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List machines with their agent state
+         * @description Returns every machine from the `hosts` section of the server
+         *     configuration, sorted by `name`. The server polls the agent on each
+         *     machine (`jobrun agent`, see `api/agent.yaml`); this endpoint shows
+         *     the result of those polls. Agent addresses are not exposed.
+         */
+        get: operations["listHosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosts/{host}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one machine with its agent state */
+        get: operations["getHost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -520,6 +560,66 @@ export interface components {
             to: string;
             items: components["schemas"]["StatsBucket"][];
         };
+        /**
+         * @description Machine name as `jobrun` reports it in the `host` field of events
+         *     (the system hostname).
+         * @example m3105
+         */
+        HostName: string;
+        /**
+         * @description Agent state of a machine, from the server's polls of
+         *     `GET /healthz` on its agent.
+         *
+         *     - `unknown`: no poll result yet since the machine was added.
+         *     - `online`: the last poll succeeded.
+         *     - `agent_down`: the machine answered but the agent did not
+         *       (connection refused, an HTTP error or a wrong token) on two
+         *       polls in a row.
+         *     - `unreachable`: no answer from the machine (timeout, DNS or
+         *       network error) on two polls in a row.
+         * @enum {string}
+         */
+        HostState: "unknown" | "online" | "agent_down" | "unreachable";
+        Host: {
+            name: components["schemas"]["HostName"];
+            state: components["schemas"]["HostState"];
+            /**
+             * Format: date-time
+             * @description Server time the current state began.
+             */
+            state_since: string;
+            /**
+             * Format: date-time
+             * @description Server time of the latest poll; `null` before the first one.
+             */
+            last_checked_at: string | null;
+            /**
+             * Format: date-time
+             * @description Server time of the latest successful poll; `null` if the agent never answered.
+             */
+            last_seen_at: string | null;
+            /** @description jobrun version from the latest successful poll. */
+            agent_version: string | null;
+            /**
+             * Format: date-time
+             * @description Agent start time from the latest successful poll, agent clock.
+             */
+            agent_started_at: string | null;
+            /**
+             * @description Short reason of the latest failed poll, for example
+             *     `connection refused` or `no answer within 3 s`; `null` when the
+             *     latest poll succeeded.
+             */
+            error: string | null;
+        };
+        HostList: {
+            items: components["schemas"]["Host"][];
+            /**
+             * Format: date-time
+             * @description Current server time, for "N seconds ago" labels.
+             */
+            server_time: string;
+        };
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -599,7 +699,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The job or run does not exist. */
+        /** @description The job, run or machine does not exist. */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -1201,6 +1301,90 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All configured machines. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "server_time": "2026-12-10T12:00:00.000Z",
+                     *       "items": [
+                     *         {
+                     *           "name": "m3105",
+                     *           "state": "online",
+                     *           "state_since": "2026-12-10T09:14:30.000Z",
+                     *           "last_checked_at": "2026-12-10T11:59:52.000Z",
+                     *           "last_seen_at": "2026-12-10T11:59:52.000Z",
+                     *           "agent_version": "v1.0.0",
+                     *           "agent_started_at": "2026-12-10T09:14:05.000Z",
+                     *           "error": null
+                     *         },
+                     *         {
+                     *           "name": "vm-02",
+                     *           "state": "unreachable",
+                     *           "state_since": "2026-12-10T11:40:07.000Z",
+                     *           "last_checked_at": "2026-12-10T11:59:55.000Z",
+                     *           "last_seen_at": "2026-12-10T11:39:37.000Z",
+                     *           "agent_version": "v1.0.0",
+                     *           "agent_started_at": "2026-12-08T17:02:11.000Z",
+                     *           "error": "no answer within 3 s"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["HostList"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: components["schemas"]["HostName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The machine. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "name": "m3105",
+                     *       "state": "agent_down",
+                     *       "state_since": "2026-12-10T11:50:22.000Z",
+                     *       "last_checked_at": "2026-12-10T11:59:52.000Z",
+                     *       "last_seen_at": "2026-12-10T11:49:52.000Z",
+                     *       "agent_version": "v1.0.0",
+                     *       "agent_started_at": "2026-12-10T09:14:05.000Z",
+                     *       "error": "connection refused"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Host"];
+                };
+            };
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
