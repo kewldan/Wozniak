@@ -1,5 +1,12 @@
 import useSWR from "swr";
-import { ApiError, getJob, getJobRuns, getJobs, getRun } from "./api-client";
+import {
+  ApiError,
+  getHosts,
+  getJob,
+  getJobRuns,
+  getJobs,
+  getRun,
+} from "./api-client";
 
 const options = {
   refreshInterval: 10_000,
@@ -26,4 +33,8 @@ export function useJobRuns(jobId: string, cursor: string | null) {
 
 export function useRun(runId: string) {
   return useSWR(["run", runId], ([, id]) => getRun(id), options);
+}
+
+export function useHosts() {
+  return useSWR("hosts", getHosts, options);
 }

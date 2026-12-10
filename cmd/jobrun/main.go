@@ -15,8 +15,11 @@ import (
 	"github.com/google/uuid"
 )
 
-const usage = "Usage: jobrun <job-id> -- <command> [args...]\n\n" +
-	"Set WOZNIAK_URL and WOZNIAK_TOKEN in the environment.\n" +
+const usage = "Usage: jobrun <job-id> -- <command> [args...]\n" +
+	"       jobrun agent\n\n" +
+	"Set WOZNIAK_URL and WOZNIAK_TOKEN in the environment to report runs.\n" +
+	"The agent answers the server's health polls; it needs WOZNIAK_AGENT_TOKEN\n" +
+	"and listens on WOZNIAK_AGENT_LISTEN (default 127.0.0.1:9105).\n" +
 	"Exit status 2 indicates incorrect usage.\n"
 
 type invocation struct {
@@ -71,6 +74,9 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 			return 1
 		}
 		return 0
+	}
+	if len(args) == 1 && args[0] == "agent" {
+		return runAgent(getenv, stderr)
 	}
 	inv, err := parseArgs(args)
 	if err != nil {
@@ -147,7 +153,7 @@ func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) comman
 func commandEnv(environ []string) []string {
 	env := make([]string, 0, len(environ))
 	for _, kv := range environ {
-		if !strings.HasPrefix(kv, "WOZNIAK_TOKEN=") {
+		if !strings.HasPrefix(kv, "WOZNIAK_TOKEN=") && !strings.HasPrefix(kv, "WOZNIAK_AGENT_TOKEN=") {
 			env = append(env, kv)
 		}
 	}

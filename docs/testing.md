@@ -19,13 +19,18 @@ image are removed at the end; `E2E_KEEP=1` keeps them for a look.
 
 Requirements: Docker with Compose, `curl`, `python3`, `openssl`, and Go or
 Docker to build `jobrun` (`JOBRUN_BIN=path` uses a prebuilt one).
-`E2E_PORT` changes the port. The exit code is `0` only when every check passes.
+`E2E_PORT` and `E2E_AGENT_PORT` change the ports. The exit code is `0` only
+when every check passes.
 
 | Job | `start_interval` | `max_duration` | `start_grace` |
 |-----|------------------|----------------|---------------|
 | `e2e-ok`, `e2e-fail`, `e2e-offline` | 60s | 5s | 5s |
 | `e2e-slow` | 60s | 3s | 5s |
 | `e2e-timer` | 10s | 5s | 2s |
+
+Machines: `e2e-agent` is `jobrun agent` started by the script on
+`0.0.0.0:19105`, `e2e-lost` is `192.0.2.1:9105` (a documentation address
+that never answers). The server polls them every second.
 
 | # | Scenario | Expected |
 |---|----------|----------|
@@ -34,7 +39,8 @@ Docker to build `jobrun` (`JOBRUN_BIN=path` uses a prebuilt one).
 | 3 | `e2e-slow` sleeps 6 s | while running: `finish_overdue`, `late: true`, no `finished_at`; after: `succeeded`, `late: true` |
 | 4 | `e2e-timer` runs once, then never again (a stopped timer) | after 12 s: `start_overdue`, `state_since` equals `next_start_due_at` |
 | 5 | server stopped while `e2e-offline` runs `sleep 4; exit 7` | jobrun exits `7` and prints `cannot report finish`; run keeps no finish and turns `finish_overdue` |
-| 6 | `docker compose down` and `up` between 4 and its deadline | last run of every job, run count and `monitoring_since` unchanged; checker logs `e2e-timer` → `start_overdue` after the restart |
+| 6 | agent started, request without token, agent stopped, agent started again | `e2e-agent` `online` with version `dev`; `401`; `agent_down` with `connection refused`, `last_seen_at` kept, logged; `online` again. `e2e-lost` `unreachable`, `last_seen_at: null` |
+| 7 | `docker compose down` and `up` between 4 and its deadline | last run of every job, run count and `monitoring_since` unchanged; `e2e-lost` still `unreachable`; checker logs `e2e-timer` → `start_overdue` after the restart |
 
 Timers on the stand itself (`jobrun@<id>.timer`, [vm.md](vm.md#jobs-on-the-host))
 are checked by hand: `systemctl stop jobrun@demo-success.timer` turns the job
@@ -46,3 +52,4 @@ are checked by hand: `systemctl stop jobrun@demo-success.timer` turns the job
 |------|------|--------|------|
 | 2026-12-09 | m3105 (Debian 13, Docker, no Go) | 30 passed, 0 failed | 1 min 13 s |
 | 2026-12-09 | macOS 27, OrbStack, Go 1.27 | 30 passed, 0 failed | 1 min |
+| 2026-12-10 | macOS 27, OrbStack, Go 1.27 | 42 passed, 0 failed | 1 min 11 s |
