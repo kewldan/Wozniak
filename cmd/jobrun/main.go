@@ -82,6 +82,7 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 		_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
 		return 1
 	}
+	delivery = delivery.withEnv(getenv, stderr)
 	if len(cfg.missing) > 0 {
 		_, _ = fmt.Fprintf(stderr, "jobrun: cannot report run %s for %q: missing environment variables: %s\n",
 			cfg.runID, cfg.jobID, strings.Join(cfg.missing, ", "))
