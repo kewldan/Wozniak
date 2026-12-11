@@ -7,6 +7,7 @@ export const apiMode =
 const useMocks = apiMode === "mock";
 const jobsPath = "/api/v1/jobs";
 const runsPageSize = 10;
+const requestTimeout = 8_000;
 
 type ErrorCode = Schemas["ErrorCode"];
 
@@ -34,6 +35,8 @@ async function problemCode(response: Response): Promise<ErrorCode | null> {
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path, {
     headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(requestTimeout),
   });
   if (!response.ok) {
     throw new ApiError(response.status, await problemCode(response));
