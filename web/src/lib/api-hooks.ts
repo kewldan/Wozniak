@@ -11,6 +11,7 @@ import {
 const options = {
   refreshInterval: 10_000,
   keepPreviousData: true,
+  errorRetryInterval: 2_500,
   shouldRetryOnError: (error: unknown) =>
     !(error instanceof ApiError && error.status >= 400 && error.status < 500),
 };

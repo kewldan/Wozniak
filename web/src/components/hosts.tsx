@@ -134,7 +134,7 @@ export function HostsSection() {
         <h2 id="hosts-heading" className="text-xl font-semibold tracking-tight">
           Машины
         </h2>
-        <RequestError error={error} retry={() => void mutate()} />
+        <RequestError error={error} retry={() => mutate()} />
       </section>
     );
   }
@@ -153,6 +153,7 @@ export function HostsSection() {
           Сервер опрашивает агент на каждой машине
         </p>
       </div>
+      {error && <RequestError error={error} retry={() => mutate()} stale />}
       <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {data.items.map((host) => (
           <HostCard key={host.name} host={host} serverTime={data.server_time} />
