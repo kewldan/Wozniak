@@ -58,7 +58,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
 
           <section className="space-y-3">
             <h2 className="text-lg font-semibold">Параметры задания</h2>
-            <dl className="bg-card grid gap-4 rounded-xl border p-5 sm:grid-cols-3">
+            <dl className="bg-card grid gap-4 rounded-xl border p-5 sm:grid-cols-2 lg:grid-cols-4">
               {(
                 [
                   ["Интервал запуска", job.settings.start_interval_seconds],
@@ -69,6 +69,10 @@ export function JobDetails({ jobId }: { jobId: string }) {
                   [
                     "Запас до просрочки старта",
                     job.settings.start_grace_seconds,
+                  ],
+                  [
+                    "Запас до просрочки завершения",
+                    job.settings.finish_grace_seconds,
                   ],
                 ] as const
               ).map(([label, seconds]) => (

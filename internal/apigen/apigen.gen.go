@@ -491,7 +491,11 @@ type JobList struct {
 
 // JobSettings Deadline settings from the server configuration (issue
 type JobSettings struct {
-	// MaxDurationSeconds Allowed run duration before the finish is overdue.
+	// FinishGraceSeconds Extra margin after `max_duration_seconds` before a missing finish
+	// is reported and a received finish counts as late.
+	FinishGraceSeconds int `json:"finish_grace_seconds"`
+
+	// MaxDurationSeconds Expected run duration.
 	MaxDurationSeconds int `json:"max_duration_seconds"`
 
 	// StartGraceSeconds Extra margin before a missing start is reported.
@@ -614,7 +618,8 @@ type Run struct {
 	ExitCode *int `json:"exit_code"`
 
 	// FinishDueAt Server time by which the finish is expected (`started_at` plus
-	// `max_duration_seconds`); `null` when there is no start.
+	// `max_duration_seconds` plus `finish_grace_seconds`); `null` when
+	// there is no start.
 	FinishDueAt *time.Time `json:"finish_due_at"`
 
 	// FinishedAt Server time the finish event was received; `null` if not yet.
@@ -668,7 +673,8 @@ type RunDetail struct {
 	Finish *FinishEventInfo `json:"finish"`
 
 	// FinishDueAt Server time by which the finish is expected (`started_at` plus
-	// `max_duration_seconds`); `null` when there is no start.
+	// `max_duration_seconds` plus `finish_grace_seconds`); `null` when
+	// there is no start.
 	FinishDueAt *time.Time `json:"finish_due_at"`
 
 	// FinishedAt Server time the finish event was received; `null` if not yet.

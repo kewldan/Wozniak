@@ -205,3 +205,50 @@ func TestStatesSurviveRestart(t *testing.T) {
 			"reordered": {monitor.Succeeded, minute(4)},
 		})
 }
+
+func TestFinishGraceIsStoredAndMovesTheDeadline(t *testing.T) {
+	dsn := testDatabase(t)
+	spec := func(id string, grace time.Duration) config.JobSpec {
+		return config.JobSpec{
+			ID:            id,
+			Name:          id,
+			StartInterval: 5 * time.Minute,
+			MaxDuration:   time.Minute,
+			StartGrace:    time.Minute,
+			FinishGrace:   grace,
+		}
+	}
+
+	pool := startServer(t, dsn, []config.JobSpec{
+		spec("strict", 0), spec("graced", 30*time.Second),
+	})
+	defer pool.Close()
+	ctx := context.Background()
+	job, err := store.New(pool).GetJob(ctx, "graced")
+	if err != nil {
+		t.Fatalf("get job: %v", err)
+	}
+	if job.FinishGraceSeconds != 30 {
+		t.Errorf("finish_grace_seconds = %d, want 30", job.FinishGraceSeconds)
+	}
+	m := job.MonitoringSince
+
+	insertRun(t, pool, "strict", *at(m, time.Minute), at(m, time.Minute), nil, 0, false)
+	insertRun(t, pool, "graced", *at(m, time.Minute), at(m, time.Minute), nil, 0, false)
+
+	now := m.Add(2*time.Minute + 15*time.Second)
+	checkStates(t, "with grace", statesAt(t, pool, now), m, map[string]want{
+		"strict": {monitor.FinishOverdue, 2 * time.Minute},
+		"graced": {monitor.Running, time.Minute},
+	})
+
+	if _, err := store.SyncJobs(ctx, pool, []config.JobSpec{
+		spec("strict", 0), spec("graced", 0),
+	}); err != nil {
+		t.Fatalf("resync jobs: %v", err)
+	}
+	checkStates(t, "grace removed", statesAt(t, pool, now), m, map[string]want{
+		"strict": {monitor.FinishOverdue, 2 * time.Minute},
+		"graced": {monitor.FinishOverdue, 2 * time.Minute},
+	})
+}

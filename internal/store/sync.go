@@ -36,6 +36,7 @@ func SyncJobs(ctx context.Context, pool *pgxpool.Pool, specs []config.JobSpec) (
 			StartIntervalSeconds: int32(spec.StartInterval / time.Second),
 			MaxDurationSeconds:   int32(spec.MaxDuration / time.Second),
 			StartGraceSeconds:    int32(spec.StartGrace / time.Second),
+			FinishGraceSeconds:   int32(spec.FinishGrace / time.Second),
 			MonitoringSince:      now,
 		})
 		if err != nil {

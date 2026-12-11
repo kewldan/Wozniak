@@ -2,13 +2,14 @@
 -- A job that comes back after removal starts monitoring over.
 INSERT INTO jobs (
   id, name, start_interval_seconds, max_duration_seconds,
-  start_grace_seconds, monitoring_since
-) VALUES ($1, $2, $3, $4, $5, $6)
+  start_grace_seconds, finish_grace_seconds, monitoring_since
+) VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (id) DO UPDATE SET
   name = excluded.name,
   start_interval_seconds = excluded.start_interval_seconds,
   max_duration_seconds = excluded.max_duration_seconds,
   start_grace_seconds = excluded.start_grace_seconds,
+  finish_grace_seconds = excluded.finish_grace_seconds,
   monitoring_since = CASE
     WHEN jobs.removed_at IS NULL THEN jobs.monitoring_since
     ELSE excluded.monitoring_since

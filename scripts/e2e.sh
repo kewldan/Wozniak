@@ -97,12 +97,14 @@ prepare() {
   tmp="$(mktemp -d)"
   mkdir "$tmp/config"
   cat >"$tmp/config/jobs.yaml" <<JOBS
+defaults: {start_grace: 5s}
 jobs:
-  - {id: e2e-ok, start_interval: 60s, max_duration: 5s, start_grace: 5s}
-  - {id: e2e-fail, start_interval: 60s, max_duration: 5s, start_grace: 5s}
-  - {id: e2e-slow, start_interval: 60s, max_duration: 3s, start_grace: 5s}
+  - {id: e2e-ok, start_interval: 60s, max_duration: 5s}
+  - {id: e2e-fail, start_interval: 60s, max_duration: 5s}
+  - {id: e2e-slow, start_interval: 60s, max_duration: 3s}
+  - {id: e2e-graced, start_interval: 60s, max_duration: 2s, finish_grace: 3s}
   - {id: e2e-timer, start_interval: 10s, max_duration: 5s, start_grace: 2s}
-  - {id: e2e-offline, start_interval: 60s, max_duration: 5s, start_grace: 5s}
+  - {id: e2e-offline, start_interval: 60s, max_duration: 5s}
 JOBS
   cat >"$tmp/env" <<ENV
 POSTGRES_USER=wozniak
@@ -165,6 +167,22 @@ scenario_overrun() {
   check "jobrun exit code" "$code" 0
   check "job state after finish" "$(job e2e-slow state)" succeeded
   check "run late after finish" "$(job e2e-slow last_run.late)" true
+}
+
+scenario_finish_grace() {
+  log "run past max_duration but within finish_grace -> on time"
+  check "finish_grace from the config" "$(job e2e-graced settings.finish_grace_seconds)" 3
+  check "start_grace from defaults" "$(job e2e-graced settings.start_grace_seconds)" 5
+  "$jobrun" e2e-graced -- sleep 3.5 &
+  local pid=$!
+  sleep 2.5
+  check "job state past max_duration" "$(job e2e-graced state)" running
+  check "run late past max_duration" "$(job e2e-graced last_run.late)" false
+  local code=0
+  wait "$pid" || code=$?
+  check "jobrun exit code" "$code" 0
+  check "job state after finish" "$(job e2e-graced state)" succeeded
+  check "run late after finish" "$(job e2e-graced last_run.late)" false
 }
 
 scenario_timer_run() {
@@ -249,6 +267,7 @@ main() {
   scenario_success
   scenario_failure
   scenario_overrun
+  scenario_finish_grace
   scenario_timer_run
   scenario_offline
   scenario_restart

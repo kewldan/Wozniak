@@ -11,7 +11,7 @@ import (
 )
 
 const getJob = `-- name: GetJob :one
-SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at FROM jobs WHERE id = $1 AND removed_at IS NULL
+SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds FROM jobs WHERE id = $1 AND removed_at IS NULL
 `
 
 func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
@@ -25,12 +25,13 @@ func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
 		&i.StartGraceSeconds,
 		&i.MonitoringSince,
 		&i.RemovedAt,
+		&i.FinishGraceSeconds,
 	)
 	return i, err
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at FROM jobs WHERE removed_at IS NULL ORDER BY id
+SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds FROM jobs WHERE removed_at IS NULL ORDER BY id
 `
 
 func (q *Queries) ListJobs(ctx context.Context) ([]Job, error) {
@@ -50,6 +51,7 @@ func (q *Queries) ListJobs(ctx context.Context) ([]Job, error) {
 			&i.StartGraceSeconds,
 			&i.MonitoringSince,
 			&i.RemovedAt,
+			&i.FinishGraceSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -82,19 +84,20 @@ func (q *Queries) RemoveJobsExcept(ctx context.Context, arg RemoveJobsExceptPara
 const upsertJob = `-- name: UpsertJob :one
 INSERT INTO jobs (
   id, name, start_interval_seconds, max_duration_seconds,
-  start_grace_seconds, monitoring_since
-) VALUES ($1, $2, $3, $4, $5, $6)
+  start_grace_seconds, finish_grace_seconds, monitoring_since
+) VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (id) DO UPDATE SET
   name = excluded.name,
   start_interval_seconds = excluded.start_interval_seconds,
   max_duration_seconds = excluded.max_duration_seconds,
   start_grace_seconds = excluded.start_grace_seconds,
+  finish_grace_seconds = excluded.finish_grace_seconds,
   monitoring_since = CASE
     WHEN jobs.removed_at IS NULL THEN jobs.monitoring_since
     ELSE excluded.monitoring_since
   END,
   removed_at = NULL
-RETURNING id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at
+RETURNING id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds
 `
 
 type UpsertJobParams struct {
@@ -103,6 +106,7 @@ type UpsertJobParams struct {
 	StartIntervalSeconds int32     `json:"start_interval_seconds"`
 	MaxDurationSeconds   int32     `json:"max_duration_seconds"`
 	StartGraceSeconds    int32     `json:"start_grace_seconds"`
+	FinishGraceSeconds   int32     `json:"finish_grace_seconds"`
 	MonitoringSince      time.Time `json:"monitoring_since"`
 }
 
@@ -114,6 +118,7 @@ func (q *Queries) UpsertJob(ctx context.Context, arg UpsertJobParams) (Job, erro
 		arg.StartIntervalSeconds,
 		arg.MaxDurationSeconds,
 		arg.StartGraceSeconds,
+		arg.FinishGraceSeconds,
 		arg.MonitoringSince,
 	)
 	var i Job
@@ -125,6 +130,7 @@ func (q *Queries) UpsertJob(ctx context.Context, arg UpsertJobParams) (Job, erro
 		&i.StartGraceSeconds,
 		&i.MonitoringSince,
 		&i.RemovedAt,
+		&i.FinishGraceSeconds,
 	)
 	return i, err
 }
