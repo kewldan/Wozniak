@@ -58,23 +58,41 @@ One token for all jobs: there is one machine and one team. Generate it with
 `/etc/wozniak/jobrun.env` (root, `0600`), loaded by
 [`jobrun@.service`](../deploy/systemd/jobrun@.service):
 
-| Variable | Meaning |
-|----------|---------|
-| `WOZNIAK_URL` | Server URL, for example `http://192.0.2.10:8080` |
-| `WOZNIAK_TOKEN` | Sender token |
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `WOZNIAK_URL` | unset | Server URL, for example `http://192.0.2.10:8080` |
+| `WOZNIAK_TOKEN` | unset | Sender token |
+| `WOZNIAK_START_BUDGET` | `10s` | Total time to deliver start, up to `1m` |
+| `WOZNIAK_FINISH_BUDGET` | `1m` | Total time to deliver finish, up to `10m` |
+| `WOZNIAK_RETRY_BACKOFF` | `500ms` | First base retry pause, up to `10m` |
+| `WOZNIAK_RETRY_MAX_BACKOFF` | `5s` | Maximum base retry pause before jitter, up to `10m` |
 
 For a manual invocation, export both variables in the invoking shell or pass
 them inline. The CLI reads the process environment and does not load dotenv
 files. Missing or blank variables are reported by name in stderr. The command
 still runs and its exit code is preserved. The systemd environment file is optional.
 
-Delivery: each event is retried on network errors and HTTP 408, 429, 500,
-502, 503 and 504 with backoff from 0.5 s doubling up to 5 s, for at most
-10 s for the start and 1 minute for the finish, so a server or proxy
-restart does not lose the finish. Other errors are printed once with the
-problem `code` from the response. The command gets the same environment
-without `WOZNIAK_TOKEN`. SIGINT, SIGTERM and SIGHUP are passed to the
-command; jobrun waits for it and reports `128 + signal` as usual.
+Use positive Go durations (for example `250ms`, `15s`, or `2m`).
+Unset values use defaults. Invalid or out-of-range values warn on stderr
+and use defaults. If the initial backoff exceeds the maximum, both
+backoffs use their defaults and jobrun prints a warning.
+
+Each event gets at most 10 attempts. Jobrun retries network errors and HTTP
+408, 429, 500, 502, 503, and 504. The base pause doubles up to the configured
+maximum. Each actual pause is randomly adjusted by up to 20% in either
+direction. A delivery budget includes requests and retry pauses. An
+individual request has a 5-second timeout and can end sooner if the
+delivery budget expires. Other HTTP errors are printed once with the
+problem `code` from the response when available.
+
+Keep both delivery budgets below the job's `start_interval`. Plan for the
+sum of the start budget, command runtime, and finish budget to fit in that
+interval. The systemd unit holds the `flock` lock until jobrun exits, so an
+overlapping scheduled run is skipped.
+
+The command gets the same environment without `WOZNIAK_TOKEN`. Jobrun
+passes SIGINT, SIGTERM and SIGHUP to the command, waits for it, and
+reports `128 + signal` as usual.
 
 Use `jobrun <job-id> -- <command> [args...]`. The job ID follows the same
 format as the jobs configuration above. `jobrun -h` and `jobrun --help` show

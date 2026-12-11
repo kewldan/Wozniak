@@ -34,7 +34,8 @@ info:
     ## Authentication
 
     Only `POST /api/v1/events` requires a sender token. Read endpoints are
-    open for now; panel sign-in is decided in M3.
+    open for now; panel sign-in is decided in M3. The server calls agents
+    with a separate agent token, see `api/agent.yaml`.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -50,6 +51,8 @@ tags:
     description: Run history and run details.
   - name: metrics
     description: Resource usage of runs and duration trends for charts.
+  - name: hosts
+    description: Machines and the state of their agents.
   - name: service
     description: Service endpoints.
 
@@ -593,6 +596,77 @@ paths:
                     max_rss_bytes: 73400320
         '400':
           $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/hosts:
+    get:
+      tags: [hosts]
+      operationId: listHosts
+      summary: List machines with their agent state
+      description: |
+        Returns every machine from the `hosts` section of the server
+        configuration, sorted by `name`. The server polls the agent on each
+        machine (`jobrun agent`, see `api/agent.yaml`); this endpoint shows
+        the result of those polls. Agent addresses are not exposed.
+      responses:
+        '200':
+          description: All configured machines.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostList'
+              example:
+                server_time: '2026-12-10T12:00:00.000Z'
+                items:
+                  - name: m3105
+                    state: online
+                    state_since: '2026-12-10T09:14:30.000Z'
+                    last_checked_at: '2026-12-10T11:59:52.000Z'
+                    last_seen_at: '2026-12-10T11:59:52.000Z'
+                    agent_version: v1.0.0
+                    agent_started_at: '2026-12-10T09:14:05.000Z'
+                    error: null
+                  - name: vm-02
+                    state: unreachable
+                    state_since: '2026-12-10T11:40:07.000Z'
+                    last_checked_at: '2026-12-10T11:59:55.000Z'
+                    last_seen_at: '2026-12-10T11:39:37.000Z'
+                    agent_version: v1.0.0
+                    agent_started_at: '2026-12-08T17:02:11.000Z'
+                    error: no answer within 3 s
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/hosts/{host}:
+    get:
+      tags: [hosts]
+      operationId: getHost
+      summary: Get one machine with its agent state
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/HostName'
+      responses:
+        '200':
+          description: The machine.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Host'
+              example:
+                name: m3105
+                state: agent_down
+                state_since: '2026-12-10T11:50:22.000Z'
+                last_checked_at: '2026-12-10T11:59:52.000Z'
+                last_seen_at: '2026-12-10T11:49:52.000Z'
+                agent_version: v1.0.0
+                agent_started_at: '2026-12-10T09:14:05.000Z'
+                error: connection refused
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -1191,6 +1265,85 @@ components:
           items:
             $ref: '#/components/schemas/StatsBucket'
 
+    HostName:
+      type: string
+      description: |
+        Machine name as `jobrun` reports it in the `host` field of events
+        (the system hostname).
+      pattern: '^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$'
+      maxLength: 253
+      examples: [m3105]
+
+    HostState:
+      type: string
+      description: |
+        Agent state of a machine, from the server's polls of
+        `GET /healthz` on its agent.
+
+        - `unknown`: no poll result yet since the machine was added.
+        - `online`: the last poll succeeded.
+        - `agent_down`: the machine answered but the agent did not
+          (connection refused, an HTTP error or a wrong token) on two
+          polls in a row.
+        - `unreachable`: no answer from the machine (timeout, DNS or
+          network error) on two polls in a row.
+      enum: [unknown, online, agent_down, unreachable]
+
+    Host:
+      type: object
+      required:
+        - name
+        - state
+        - state_since
+        - last_checked_at
+        - last_seen_at
+        - agent_version
+        - agent_started_at
+        - error
+      properties:
+        name:
+          $ref: '#/components/schemas/HostName'
+        state:
+          $ref: '#/components/schemas/HostState'
+        state_since:
+          type: string
+          format: date-time
+          description: Server time the current state began.
+        last_checked_at:
+          type: [string, 'null']
+          format: date-time
+          description: Server time of the latest poll; `null` before the first one.
+        last_seen_at:
+          type: [string, 'null']
+          format: date-time
+          description: Server time of the latest successful poll; `null` if the agent never answered.
+        agent_version:
+          type: [string, 'null']
+          description: jobrun version from the latest successful poll.
+        agent_started_at:
+          type: [string, 'null']
+          format: date-time
+          description: Agent start time from the latest successful poll, agent clock.
+        error:
+          type: [string, 'null']
+          description: |
+            Short reason of the latest failed poll, for example
+            `connection refused` or `no answer within 3 s`; `null` when the
+            latest poll succeeded.
+
+    HostList:
+      type: object
+      required: [items, server_time]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Host'
+        server_time:
+          type: string
+          format: date-time
+          description: Current server time, for "N seconds ago" labels.
+
     Health:
       type: object
       required: [status, server_time]
@@ -1284,7 +1437,7 @@ components:
             code: unauthorized
             detail: missing or invalid bearer token
     NotFound:
-      description: The job or run does not exist.
+      description: The job, run or machine does not exist.
       content:
         application/problem+json:
           schema:
