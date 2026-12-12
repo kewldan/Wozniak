@@ -53,3 +53,16 @@ are checked by hand: `systemctl stop jobrun@demo-success.timer` turns the job
 | 2026-12-09 | m3105 (Debian 13, Docker, no Go) | 30 passed, 0 failed | 1 min 13 s |
 | 2026-12-09 | macOS 27, OrbStack, Go 1.27 | 30 passed, 0 failed | 1 min |
 | 2026-12-10 | macOS 27, OrbStack, Go 1.27 | 42 passed, 0 failed | 1 min 11 s |
+| 2026-12-12 | macOS arm64, OrbStack, Go 1.27.4 (cross-built jobrun) | 30 passed, 0 failed | — |
+
+### Bug bash, 2026-12-12 (#38)
+
+- Ran the scenarios above with the standard Docker build and repeated
+  them with a locally built Linux server. Both runs passed all 30 checks.
+- With the real API and the example jobs, opened the dashboard, checked
+  success, failure and pending states, then followed the failed job to its
+  history and run details. Both events were visible, with exit code 3 and
+  `command exited with code 3` on finish.
+- In the Linux workspace, ran `jobrun demo-success -- sleep 6`. The run
+  metrics endpoint returned a sample at 5001 ms and the job trend included
+  CPU time, average CPU and peak RSS. Timing and memory vary by host.

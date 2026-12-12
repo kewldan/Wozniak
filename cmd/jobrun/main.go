@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/kewldan/Wozniak/internal/apigen"
 )
 
 const usage = "Usage: jobrun <job-id> -- <command> [args...]\n" +
@@ -99,10 +101,11 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 }
 
 type commandResult struct {
-	exitCode int
-	signal   os.Signal
-	duration time.Duration
-	startErr error
+	exitCode  int
+	signal    os.Signal
+	duration  time.Duration
+	startErr  error
+	resources *apigen.ResourceUsage
 }
 
 var forwardedSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
@@ -125,11 +128,15 @@ func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) comman
 		return commandResult{exitCode: code, duration: time.Since(started), startErr: err}
 	}
 
+	sampler := newSampler(cmd.Process.Pid, started)
+	defer sampler.close()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	var err error
 	for waiting := true; waiting; {
 		select {
+		case <-sampler.ticks:
+			sampler.sample()
 		case sig := <-signals:
 			_ = cmd.Process.Signal(sig)
 		case err = <-done:
@@ -137,18 +144,19 @@ func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) comman
 		}
 	}
 	duration := time.Since(started)
+	resources := sampler.finish(cmd.ProcessState)
 	if err == nil {
-		return commandResult{exitCode: 0, duration: duration}
+		return commandResult{exitCode: 0, duration: duration, resources: resources}
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			return commandResult{exitCode: 128 + int(status.Signal()), signal: status.Signal(), duration: duration}
+			return commandResult{exitCode: 128 + int(status.Signal()), signal: status.Signal(), duration: duration, resources: resources}
 		}
-		return commandResult{exitCode: exitErr.ExitCode(), duration: duration}
+		return commandResult{exitCode: exitErr.ExitCode(), duration: duration, resources: resources}
 	}
 	_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
-	return commandResult{exitCode: 1, duration: duration}
+	return commandResult{exitCode: 1, duration: duration, resources: resources}
 }
 
 func commandEnv(environ []string) []string {

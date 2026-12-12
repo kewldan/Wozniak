@@ -60,6 +60,7 @@ func runMonitored(cfg runConfig, stdin io.Reader, stdout, stderr io.Writer, deli
 		ExitCode:   result.exitCode,
 		DurationMs: result.duration.Milliseconds(),
 		Message:    &message,
+		Resources:  result.resources,
 	}, delivery.finishBudget, stderr)
 	return result.exitCode
 }
