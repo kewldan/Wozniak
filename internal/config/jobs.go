@@ -30,10 +30,22 @@ type JobSpec struct {
 	StartInterval time.Duration
 	MaxDuration   time.Duration
 	StartGrace    time.Duration
+	FinishGrace   time.Duration
 }
 
 type jobsFile struct {
-	Jobs []jobEntry `yaml:"jobs"`
+	Defaults jobDefaults `yaml:"defaults"`
+	Jobs     []jobEntry  `yaml:"jobs"`
+}
+
+type jobDefaults struct {
+	StartGrace  string `yaml:"start_grace"`
+	FinishGrace string `yaml:"finish_grace"`
+}
+
+type graces struct {
+	start  time.Duration
+	finish time.Duration
 }
 
 type jobEntry struct {
@@ -42,6 +54,7 @@ type jobEntry struct {
 	StartInterval string `yaml:"start_interval"`
 	MaxDuration   string `yaml:"max_duration"`
 	StartGrace    string `yaml:"start_grace"`
+	FinishGrace   string `yaml:"finish_grace"`
 }
 
 func LoadJobsFile(path string) ([]JobSpec, error) {
@@ -74,11 +87,16 @@ func ParseJobs(data []byte) ([]JobSpec, error) {
 		return nil, errors.New("jobs list is empty")
 	}
 
+	defaults, err := file.Defaults.graces()
+	if err != nil {
+		return nil, fmt.Errorf("defaults: %w", err)
+	}
+
 	specs := make([]JobSpec, 0, len(file.Jobs))
 	seen := make(map[string]struct{}, len(file.Jobs))
 
 	for index, entry := range file.Jobs {
-		spec, err := entry.spec()
+		spec, err := entry.spec(defaults)
 		if err != nil {
 			return nil, fmt.Errorf("jobs[%d]: %w", index, err)
 		}
@@ -92,7 +110,7 @@ func ParseJobs(data []byte) ([]JobSpec, error) {
 	return specs, nil
 }
 
-func (e jobEntry) spec() (JobSpec, error) {
+func (e jobEntry) spec(defaults graces) (JobSpec, error) {
 	id := strings.TrimSpace(e.ID)
 	if id == "" {
 		return JobSpec{}, errors.New("id is required")
@@ -124,15 +142,14 @@ func (e jobEntry) spec() (JobSpec, error) {
 		return JobSpec{}, errors.New("max_duration must be positive")
 	}
 
-	startGrace := defaultStartGrace
-	if strings.TrimSpace(e.StartGrace) != "" {
-		startGrace, err = parseJobDuration("start_grace", e.StartGrace)
-		if err != nil {
-			return JobSpec{}, err
-		}
-		if startGrace < 0 {
-			return JobSpec{}, errors.New("start_grace must not be negative")
-		}
+	startGrace, err := parseGrace("start_grace", e.StartGrace, defaults.start)
+	if err != nil {
+		return JobSpec{}, err
+	}
+
+	finishGrace, err := parseGrace("finish_grace", e.FinishGrace, defaults.finish)
+	if err != nil {
+		return JobSpec{}, err
 	}
 
 	return JobSpec{
@@ -141,7 +158,38 @@ func (e jobEntry) spec() (JobSpec, error) {
 		StartInterval: startInterval,
 		MaxDuration:   maxDuration,
 		StartGrace:    startGrace,
+		FinishGrace:   finishGrace,
 	}, nil
+}
+
+func (d jobDefaults) graces() (graces, error) {
+	start, err := parseGrace("start_grace", d.StartGrace, defaultStartGrace)
+	if err != nil {
+		return graces{}, err
+	}
+
+	finish, err := parseGrace("finish_grace", d.FinishGrace, 0)
+	if err != nil {
+		return graces{}, err
+	}
+
+	return graces{start: start, finish: finish}, nil
+}
+
+func parseGrace(field, raw string, fallback time.Duration) (time.Duration, error) {
+	if strings.TrimSpace(raw) == "" {
+		return fallback, nil
+	}
+
+	value, err := parseJobDuration(field, raw)
+	if err != nil {
+		return 0, err
+	}
+	if value < 0 {
+		return 0, fmt.Errorf("%s must not be negative", field)
+	}
+
+	return value, nil
 }
 
 func parseJobDuration(field, raw string) (time.Duration, error) {

@@ -21,12 +21,17 @@ The server does not start if a required variable is missing. Compose mounts
 ## Jobs
 
 ```yaml
+defaults:
+  start_grace: 2m
+  finish_grace: 1m
+
 jobs:
   - id: nightly-backup
     name: Nightly database backup
     start_interval: 24h
     max_duration: 30m
     start_grace: 10m
+    finish_grace: 5m
 ```
 
 | Field | Required | Meaning |
@@ -34,11 +39,17 @@ jobs:
 | `id` | yes | `[a-z0-9][a-z0-9_-]{0,62}`; also the systemd instance name |
 | `name` | no | Panel name, defaults to `id` |
 | `start_interval` | yes | Max time between run starts |
-| `max_duration` | yes | Max time from start to finish |
+| `max_duration` | yes | Expected time from start to finish |
 | `start_grace` | no | Margin before "no expected start", default `1m` |
+| `finish_grace` | no | Margin after `max_duration` before "no finish in time" and the late mark, default `0s` |
+
+`defaults` is optional and sets `start_grace` and `finish_grace` for every
+job that does not set its own value. A job value always wins, `0s` included.
+Rules for deadlines: [state model](state-model.md).
 
 Durations are Go durations in whole seconds (`30s`, `5m`, `24h`). Unknown
-fields, duplicate IDs and an empty list stop the server at startup.
+fields (in a job or in `defaults`), negative margins, duplicate IDs and an
+empty list stop the server at startup.
 
 The file is read at startup only; restart the server after editing it.
 

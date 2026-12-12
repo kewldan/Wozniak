@@ -27,6 +27,7 @@ type Job struct {
 	StartGraceSeconds    int32      `json:"start_grace_seconds"`
 	MonitoringSince      time.Time  `json:"monitoring_since"`
 	RemovedAt            *time.Time `json:"removed_at"`
+	FinishGraceSeconds   int32      `json:"finish_grace_seconds"`
 }
 
 type Run struct {

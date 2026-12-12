@@ -252,6 +252,7 @@ paths:
                       start_interval_seconds: 86400
                       max_duration_seconds: 1800
                       start_grace_seconds: 600
+                      finish_grace_seconds: 0
                     next_start_due_at: '2026-11-21T03:10:00.530Z'
                     last_run:
                       run_id: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
@@ -273,6 +274,7 @@ paths:
                       start_interval_seconds: 3600
                       max_duration_seconds: 300
                       start_grace_seconds: 300
+                      finish_grace_seconds: 0
                     next_start_due_at: '2026-11-20T11:15:00.000Z'
                     last_run:
                       run_id: 019aa3b2-1d40-7e8f-a0c4-6b7e9d2f1a35
@@ -312,6 +314,7 @@ paths:
                   start_interval_seconds: 86400
                   max_duration_seconds: 1800
                   start_grace_seconds: 600
+                  finish_grace_seconds: 0
                 next_start_due_at: '2026-11-21T03:10:00.530Z'
                 last_run:
                   run_id: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
@@ -905,7 +908,11 @@ components:
     JobSettings:
       type: object
       description: Deadline settings from the server configuration (issue #9).
-      required: [start_interval_seconds, max_duration_seconds, start_grace_seconds]
+      required:
+        - start_interval_seconds
+        - max_duration_seconds
+        - start_grace_seconds
+        - finish_grace_seconds
       properties:
         start_interval_seconds:
           type: integer
@@ -914,11 +921,17 @@ components:
         max_duration_seconds:
           type: integer
           minimum: 1
-          description: Allowed run duration before the finish is overdue.
+          description: Expected run duration.
         start_grace_seconds:
           type: integer
           minimum: 0
           description: Extra margin before a missing start is reported.
+        finish_grace_seconds:
+          type: integer
+          minimum: 0
+          description: |
+            Extra margin after `max_duration_seconds` before a missing finish
+            is reported and a received finish counts as late.
 
     Job:
       type: object
@@ -1012,7 +1025,8 @@ components:
           format: date-time
           description: |
             Server time by which the finish is expected (`started_at` plus
-            `max_duration_seconds`); `null` when there is no start.
+            `max_duration_seconds` plus `finish_grace_seconds`); `null` when
+            there is no start.
         duration_ms:
           type: [integer, 'null']
           format: int64
