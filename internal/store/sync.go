@@ -59,3 +59,39 @@ func SyncJobs(ctx context.Context, pool *pgxpool.Pool, specs []config.JobSpec) (
 
 	return removed, nil
 }
+
+func SyncHosts(ctx context.Context, pool *pgxpool.Pool, specs []config.HostSpec) (int64, error) {
+	now := time.Now().UTC()
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin hosts sync: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	queries := New(tx)
+	keepNames := make([]string, 0, len(specs))
+
+	for _, spec := range specs {
+		if err := queries.UpsertHost(ctx, UpsertHostParams{Name: spec.Name, Now: now}); err != nil {
+			return 0, fmt.Errorf("upsert host %q: %w", spec.Name, err)
+		}
+		keepNames = append(keepNames, spec.Name)
+	}
+
+	removed, err := queries.RemoveHostsExcept(ctx, RemoveHostsExceptParams{
+		RemovedAt: &now,
+		KeepNames: keepNames,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("remove hosts: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit hosts sync: %w", err)
+	}
+
+	return removed, nil
+}

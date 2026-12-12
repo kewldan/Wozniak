@@ -242,3 +242,39 @@ export const mockRuns: Schemas["RunDetail"][] = [
   })),
   backupWithoutStart,
 ];
+
+export const mockHosts: Schemas["HostList"] = {
+  server_time: "2026-11-20T12:00:00.000Z",
+  items: [
+    {
+      name: "vm-01",
+      state: "online",
+      state_since: "2026-11-18T09:14:30.000Z",
+      last_checked_at: "2026-11-20T11:59:52.000Z",
+      last_seen_at: "2026-11-20T11:59:52.000Z",
+      agent_version: "v1.0.0",
+      agent_started_at: "2026-11-18T09:14:05.000Z",
+      error: null,
+    },
+    {
+      name: "vm-02",
+      state: "agent_down",
+      state_since: "2026-11-20T11:50:22.000Z",
+      last_checked_at: "2026-11-20T11:59:55.000Z",
+      last_seen_at: "2026-11-20T11:50:07.000Z",
+      agent_version: "v1.0.0",
+      agent_started_at: "2026-11-19T17:02:11.000Z",
+      error: "connection refused",
+    },
+    {
+      name: "vm-03",
+      state: "unreachable",
+      state_since: "2026-11-20T08:41:07.000Z",
+      last_checked_at: "2026-11-20T11:59:57.000Z",
+      last_seen_at: "2026-11-20T08:40:52.000Z",
+      agent_version: "v0.9.0",
+      agent_started_at: "2026-11-10T06:00:00.000Z",
+      error: "no answer within 3 s",
+    },
+  ],
+};

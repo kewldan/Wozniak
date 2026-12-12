@@ -144,11 +144,12 @@ func TestRunWriteErrors(t *testing.T) {
 
 func TestExecuteHidesToken(t *testing.T) {
 	t.Setenv("WOZNIAK_TOKEN", "test-secret")
+	t.Setenv("WOZNIAK_AGENT_TOKEN", "agent-secret")
 	t.Setenv("WOZNIAK_URL", "http://localhost")
 	var stdout bytes.Buffer
-	execute([]string{"sh", "-c", "printf '%s|%s' \"${WOZNIAK_TOKEN-unset}\" \"$WOZNIAK_URL\""}, nil, &stdout, io.Discard)
-	if got := stdout.String(); got != "unset|http://localhost" {
-		t.Fatalf("command environment = %q, want token removed and URL kept", got)
+	execute([]string{"sh", "-c", "printf '%s|%s|%s' \"${WOZNIAK_TOKEN-unset}\" \"${WOZNIAK_AGENT_TOKEN-unset}\" \"$WOZNIAK_URL\""}, nil, &stdout, io.Discard)
+	if got := stdout.String(); got != "unset|unset|http://localhost" {
+		t.Fatalf("command environment = %q, want both tokens removed and URL kept", got)
 	}
 }
 

@@ -1,5 +1,5 @@
 import { UTCDate } from "@date-fns/utc";
-import { format } from "date-fns";
+import { format, formatDistanceStrict } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 import type { components } from "./api-types";
 
@@ -14,6 +14,13 @@ export function formatCompactTime(value: string, serverTime: string) {
   const sameYear =
     date.getUTCFullYear() === new UTCDate(serverTime).getUTCFullYear();
   return format(date, sameYear ? "d MMM · HH:mm" : "d MMM yyyy · HH:mm", {
+    locale: ru,
+  });
+}
+
+export function formatAgo(value: string, serverTime: string) {
+  return formatDistanceStrict(new UTCDate(value), new UTCDate(serverTime), {
+    addSuffix: true,
     locale: ru,
   });
 }
