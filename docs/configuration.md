@@ -99,6 +99,19 @@ format as the jobs configuration above. `jobrun -h` and `jobrun --help` show
 help. Invalid usage, including an invalid ID, missing separator or missing
 command, returns exit code `2`.
 
+### Process resources
+
+On Linux, jobrun samples the direct command's `/proc/<pid>/stat` (user +
+system CPU ticks) and `status` (VmRSS) every 5 seconds. Use `exec` in a
+shell script to sample the program that replaces the shell. These points
+do not represent an entire process tree.
+
+The first 200 valid points go into `finish.resources.samples`. Totals keep
+updating after that. Linux wait statistics supply final CPU time and peak
+RSS even for short commands with an empty sample array. They can include
+children reaped by the command. Missing proc data skips a point. Other
+platforms omit `resources`. No sampling failure changes the exit code.
+
 ## Demo jobs
 
 [`examples/jobs`](../examples/jobs) holds one command per demo job in
