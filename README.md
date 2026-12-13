@@ -60,11 +60,11 @@ Set `WOZNIAK_URL` and `WOZNIAK_TOKEN` to report a `start` before the command
 and a `finish` after it completes. Without either value, jobrun warns on
 stderr and runs the command without reporting.
 
-Each event gets a five-second timeout per HTTP attempt. Jobrun retries
-transport failures, timeouts, HTTP 500 and HTTP 503 up to three total
-attempts, with pauses of 250 ms and 500 ms. Other HTTP responses are final:
-200 and 201 count as success, and other statuses are reported as failures.
-Retries send the same event, so the server can recognize duplicates.
+Each event gets up to ten HTTP attempts within its delivery budget, with a
+five-second timeout per attempt. Jobrun retries network errors and HTTP
+408, 429, 500, 502, 503, and 504. Retries send the same event, so the server
+can recognize duplicates. See [jobrun configuration](docs/configuration.md#jobrun)
+for budgets, backoff, and environment overrides.
 
 The start attempts run before the command and finish attempts run after it.
 If delivery fails, jobrun logs the error to stderr (journald under systemd).

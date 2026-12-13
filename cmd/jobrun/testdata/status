@@ -1,0 +1,6 @@
+Name:	job ) worker
+State:	S (sleeping)
+Pid:	418
+VmHWM:	    2456 kB
+VmRSS:	    1200 kB
+RssAnon:	    1000 kB

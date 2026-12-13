@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -59,6 +60,7 @@ func runMonitored(cfg runConfig, stdin io.Reader, stdout, stderr io.Writer, deli
 		ExitCode:   result.exitCode,
 		DurationMs: result.duration.Milliseconds(),
 		Message:    &message,
+		Resources:  result.resources,
 	}, delivery.finishBudget, stderr)
 	return result.exitCode
 }
@@ -110,7 +112,10 @@ func (d eventDelivery) send(cfg runConfig, event any, budget time.Duration) erro
 		return fmt.Errorf("WOZNIAK_URL must be an HTTP(S) URL without credentials")
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.token)
-	deadline := time.Now().Add(budget)
+	ctx, cancel := context.WithTimeout(req.Context(), budget)
+	defer cancel()
+	req = req.WithContext(ctx)
+	deadline, _ := ctx.Deadline()
 	wait := d.backoff
 	for attempt := 1; ; attempt++ {
 		status, detail, err := d.post(req)
@@ -123,10 +128,11 @@ func (d eventDelivery) send(cfg runConfig, event any, budget time.Duration) erro
 				return err
 			}
 		}
-		if attempt >= d.attempts || (budget > 0 && time.Now().Add(wait).After(deadline)) {
+		pause := retryPause(wait)
+		if attempt >= d.attempts || pause >= time.Until(deadline) {
 			return fmt.Errorf("after %d attempt(s): %w", attempt, err)
 		}
-		time.Sleep(wait)
+		time.Sleep(pause)
 		wait = min(wait*2, d.maxBackoff)
 	}
 }

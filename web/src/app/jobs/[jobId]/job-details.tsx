@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   isLateFinish,
   LateMark,
+  MobileColumnLabel,
   PageMessage,
   RequestError,
   StatusBadge,
@@ -27,12 +28,13 @@ export function JobDetails({ jobId }: { jobId: string }) {
         ← Все задачи
       </Link>
 
-      {isLoading && <PageMessage>Загрузка задачи…</PageMessage>}
+      {isLoading && !error && <PageMessage>Загрузка задачи…</PageMessage>}
       {error && (
         <RequestError
           error={error}
           notFound="Задача не найдена."
-          retry={() => void mutate()}
+          retry={() => mutate()}
+          stale={Boolean(job)}
         />
       )}
       {job && (
@@ -44,7 +46,9 @@ export function JobDetails({ jobId }: { jobId: string }) {
               </h1>
               <StatusBadge state={job.state} />
             </div>
-            <p className="text-muted-foreground mt-1 text-sm">{job.id}</p>
+            <p className="text-muted-foreground mt-1 text-sm wrap-anywhere">
+              {job.id}
+            </p>
             {isLateFinish(job.last_run) && (
               <p className="mt-1">
                 <LateMark>Последний запуск завершён с опозданием</LateMark>
@@ -78,66 +82,112 @@ export function JobDetails({ jobId }: { jobId: string }) {
             </dl>
           </section>
 
-          <RunHistory key={jobId} jobId={jobId} />
+          <RunHistory key={jobId} jobId={jobId} hasJobError={Boolean(error)} />
         </>
       )}
     </div>
   );
 }
 
-function RunHistory({ jobId }: { jobId: string }) {
+function RunHistory({
+  jobId,
+  hasJobError,
+}: {
+  jobId: string;
+  hasJobError: boolean;
+}) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1) ?? null;
   const { data, error, isLoading, mutate } = useJobRuns(jobId, cursor);
-  const nextCursor = data?.next_cursor;
+  const nextCursor = isLoading || error ? null : data?.next_cursor;
   const staleCursor =
     error instanceof ApiError && error.code === "invalid_cursor";
 
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">История запусков</h2>
-      {isLoading && <PageMessage>Загрузка истории…</PageMessage>}
-      {error && (
+      {isLoading && !error && <PageMessage>Загрузка истории…</PageMessage>}
+      {error && !hasJobError && (
         <RequestError
           error={error}
-          retry={() => (staleCursor ? setCursors([]) : void mutate())}
+          notFound="История запусков не найдена."
+          retry={async () => {
+            if (staleCursor) {
+              setCursors([]);
+              return;
+            }
+            await mutate();
+          }}
+          stale={Boolean(data?.items.length)}
         />
       )}
-      {data && data.items.length === 0 && (
+      {!error && data && data.items.length === 0 && (
         <PageMessage>У этой задачи пока нет запусков.</PageMessage>
       )}
       {data && data.items.length > 0 && (
         <div className="bg-card overflow-x-auto rounded-xl border">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-muted text-muted-foreground border-b">
-              <tr>
-                <th scope="col" className="px-5 py-3 font-medium">
+          <table
+            role="table"
+            className="responsive-table w-full text-left text-sm"
+          >
+            <thead
+              role="rowgroup"
+              className="bg-muted text-muted-foreground sr-only border-b md:not-sr-only"
+            >
+              <tr role="row">
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="px-5 py-3 font-medium"
+                >
                   Старт (UTC)
                 </th>
-                <th scope="col" className="px-5 py-3 font-medium">
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="px-5 py-3 font-medium"
+                >
                   Результат
                 </th>
-                <th scope="col" className="px-5 py-3 font-medium">
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="px-5 py-3 font-medium"
+                >
                   Завершение (UTC)
                 </th>
-                <th scope="col" className="px-5 py-3 font-medium">
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="px-5 py-3 font-medium"
+                >
                   Длительность
                 </th>
-                <th scope="col" className="px-5 py-3 font-medium">
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="px-5 py-3 font-medium"
+                >
                   Код выхода
                 </th>
-                <th scope="col" className="px-5 py-3 font-medium">
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="px-5 py-3 font-medium"
+                >
                   Пояснение
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-border divide-y">
+            <tbody role="rowgroup" className="divide-border divide-y">
               {data.items.map((run) => (
-                <tr key={run.run_id} className="hover:bg-muted/60">
+                <tr role="row" key={run.run_id} className="hover:bg-muted/60">
                   <th
+                    role="rowheader"
                     scope="row"
                     className="px-5 py-4 text-left whitespace-nowrap"
                   >
+                    <MobileColumnLabel>Старт (UTC)</MobileColumnLabel>
                     <Link
                       href={`/runs/${encodeURIComponent(run.run_id)}`}
                       className="text-link font-semibold tabular-nums hover:underline"
@@ -147,7 +197,8 @@ function RunHistory({ jobId }: { jobId: string }) {
                         : "Старт не получен"}
                     </Link>
                   </th>
-                  <td className="px-5 py-4">
+                  <td role="cell" className="px-5 py-4">
+                    <MobileColumnLabel>Результат</MobileColumnLabel>
                     <StatusBadge state={run.status} />
                     {isLateFinish(run) && (
                       <div className="mt-1">
@@ -155,16 +206,30 @@ function RunHistory({ jobId }: { jobId: string }) {
                       </div>
                     )}
                   </td>
-                  <td className="px-5 py-4 whitespace-nowrap tabular-nums">
+                  <td
+                    role="cell"
+                    className="px-5 py-4 whitespace-nowrap tabular-nums"
+                  >
+                    <MobileColumnLabel>Завершение (UTC)</MobileColumnLabel>
                     {formatTime(run.finished_at)}
                   </td>
-                  <td className="px-5 py-4 whitespace-nowrap tabular-nums">
+                  <td
+                    role="cell"
+                    className="px-5 py-4 whitespace-nowrap tabular-nums"
+                  >
+                    <MobileColumnLabel>Длительность</MobileColumnLabel>
                     {formatRunDuration(run)}
                   </td>
-                  <td className="px-5 py-4 tabular-nums">
+                  <td role="cell" className="px-5 py-4 tabular-nums">
+                    <MobileColumnLabel>Код выхода</MobileColumnLabel>
                     {run.exit_code ?? "—"}
                   </td>
-                  <td className="text-muted-foreground w-1/4 min-w-40 px-5 py-4 wrap-anywhere">
+                  <td
+                    role="cell"
+                    data-full-width
+                    className="text-muted-foreground w-1/4 min-w-40 px-5 py-4 wrap-anywhere"
+                  >
+                    <MobileColumnLabel>Пояснение</MobileColumnLabel>
                     {run.message || "—"}
                   </td>
                 </tr>

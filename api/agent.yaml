@@ -1,0 +1,93 @@
+openapi: 3.1.0
+info:
+  title: Wozniak agent API
+  version: 1.0.0
+  summary: What the server reads from `jobrun agent` on each machine.
+  description: |
+    `jobrun agent` is a small read-only HTTP service on every monitored
+    machine. The server polls it (pull); run events still go from `jobrun`
+    to the server (push), see `api/openapi.yaml`.
+
+    The agent only returns data. It has no endpoint that changes the
+    machine or runs a command, so a stolen agent token reveals the agent
+    version and uptime and nothing else.
+
+    ## Authentication
+
+    Every request needs `Authorization: Bearer <WOZNIAK_AGENT_TOKEN>`. The
+    agent token is separate from the sender token: the server knows both,
+    machines know only the agent token for incoming polls and the sender
+    token for outgoing events.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://127.0.0.1:9105
+    description: Default agent address on a machine
+tags:
+  - name: agent
+    description: Agent health.
+
+paths:
+  /healthz:
+    get:
+      tags: [agent]
+      operationId: getAgentHealth
+      summary: Agent liveness
+      description: |
+        Answers `200` while the agent process runs. The server treats a
+        timeout or network error as an unreachable machine and a refused
+        connection or an error status as a stopped agent.
+      responses:
+        '200':
+          description: The agent is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentHealth'
+              example:
+                host: m3105
+                version: v1.0.0
+                started_at: '2026-12-10T09:14:05.000Z'
+                agent_time: '2026-12-10T12:00:00.000Z'
+        '401':
+          description: Missing or wrong agent token.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+              example: Bearer
+
+components:
+  securitySchemes:
+    agentToken:
+      type: http
+      scheme: bearer
+      description: |
+        Agent token (`WOZNIAK_AGENT_TOKEN`, see docs/configuration.md), the
+        same value on the server and on every machine.
+
+  schemas:
+    AgentHealth:
+      type: object
+      required: [host, version, started_at, agent_time]
+      properties:
+        host:
+          type: string
+          maxLength: 253
+          description: System hostname, the same value jobrun sends in events.
+        version:
+          type: string
+          maxLength: 64
+          description: jobrun version, `dev` for a local build.
+        started_at:
+          type: string
+          format: date-time
+          description: When the agent process started, agent clock.
+        agent_time:
+          type: string
+          format: date-time
+          description: Agent clock at the time of the answer.
+
+security:
+  - agentToken: []
