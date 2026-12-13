@@ -60,6 +60,9 @@ and Linux, and describes the branch, commit and pull request workflow.
 - `main` is protected: changes land only through pull requests with green CI.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
+Interactive API reference: <https://wozniak.m3105.ru/api/docs>
+(the raw contract is served by the server at `/api/openapi.yaml`).
+
 ## Jobrun event delivery
 
 Set `WOZNIAK_URL` and `WOZNIAK_TOKEN` to report a `start` before the command

@@ -51,6 +51,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/runs/{run_id}", s.handleGetRun)
 	mux.HandleFunc("GET /api/v1/hosts", s.handleListHosts)
 	mux.HandleFunc("GET /api/v1/hosts/{host}", s.handleGetHost)
+	mux.HandleFunc("GET /api/openapi.yaml", s.handleOpenAPI)
+	mux.HandleFunc("GET /api/docs", s.handleDocs)
+	mux.Handle("GET /api/docs/", http.StripPrefix("/api/docs/", docsFiles))
 
 	return mux
 }
