@@ -85,7 +85,7 @@ func TestRunMetricsStored(t *testing.T) {
 		if !near(s.CpuPercent, want) {
 			t.Errorf("sample %d cpu = %.2f, want %.2f", i, s.CpuPercent, want)
 		}
-		wantAt := started.ReceivedAt.Add(time.Duration(s.OffsetMs) * time.Millisecond)
+		wantAt := started.ReceivedAt.Add(time.Duration(s.OffsetMs) * time.Millisecond).Truncate(time.Microsecond)
 		if !s.At.Equal(wantAt) {
 			t.Errorf("sample %d at = %s, want %s", i, s.At, wantAt)
 		}
@@ -100,7 +100,7 @@ func TestRunMetricsStored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run metrics: %v", err)
 	}
-	wantAt := finished.ReceivedAt.Add(-19 * time.Second)
+	wantAt := finished.ReceivedAt.Add(-19 * time.Second).Truncate(time.Microsecond)
 	if len(m.Samples) != 1 || !m.Samples[0].At.Equal(wantAt) {
 		t.Errorf("finish-only sample = %+v, want at %s", m.Samples, wantAt)
 	}
