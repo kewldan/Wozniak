@@ -164,10 +164,10 @@ Otherwise the event is rejected with `400`.
   retrying the same body is always safe.
 - **Any order.** A `finish` without a `start` is accepted and creates the
   run.
-- **Retries.** Retry on network errors, timeouts, `500` and `503` with
-  backoff, but never delay or change the command's exit code. Do not retry
-  other `4xx`: they mean a configuration error (bad token, unknown job,
-  invalid body), so log the problem and move on.
+- **Retries.** Retry on network errors, timeouts, `408`, `429`, `500`, `502`,
+  `503` and `504` with backoff, but never change the command's exit code. Do
+  not retry other `4xx`: they mean a configuration error (bad token, unknown
+  job, invalid body), so log the problem and move on.
 - **Size.** Bodies are limited to 16 KiB by the server and 64 KiB by nginx.
 
 | Status | Code | Retry | Meaning |
