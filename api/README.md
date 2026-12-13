@@ -8,6 +8,10 @@ All paths start with `/api/v1`. nginx forwards `/api/` to the server
 unchanged, so the same paths work through the Compose stack
 (`http://localhost:8080`) and against the server directly.
 
+Except for the documentation endpoints: `/api/docs` serves an offline
+Swagger UI and `/api/openapi.yaml` the raw contract, both from this
+directory.
+
 | Method | Path | Who calls it | Purpose |
 |--------|------|--------------|---------|
 | `POST` | `/api/v1/events` | jobrun | Report a run start or finish |
