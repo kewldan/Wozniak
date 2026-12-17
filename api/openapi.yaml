@@ -1391,7 +1391,7 @@ components:
 
     HostMetrics:
       type: object
-      required: [host, bucket, from, to, latest, items]
+      required: [host, bucket, from, to, latest, items, stale]
       properties:
         host:
           $ref: '#/components/schemas/HostName'
@@ -1403,6 +1403,9 @@ components:
         to:
           type: string
           format: date-time
+        stale:
+          type: boolean
+          description: A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet.
         latest:
           type: array
           description: Latest available scrape regardless of the requested range.

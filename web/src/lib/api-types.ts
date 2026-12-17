@@ -642,6 +642,8 @@ export interface components {
             from: string;
             /** Format: date-time */
             to: string;
+            /** @description A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet. */
+            stale: boolean;
             /** @description Latest available scrape regardless of the requested range. */
             latest: components["schemas"]["HostMetricPoint"][];
             /** @description Averages by bucket and series, ordered by time. Missing series have no points. */

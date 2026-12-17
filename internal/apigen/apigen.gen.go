@@ -483,7 +483,10 @@ type HostMetrics struct {
 
 	// Latest Latest available scrape regardless of the requested range.
 	Latest []HostMetricPoint `json:"latest"`
-	To     time.Time         `json:"to"`
+
+	// Stale A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet.
+	Stale bool      `json:"stale"`
+	To    time.Time `json:"to"`
 }
 
 // HostName Machine name as `jobrun` reports it in the `host` field of events

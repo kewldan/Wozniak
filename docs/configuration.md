@@ -235,6 +235,7 @@ this variable again when rerunning `deploy/install.sh` with sender settings.
 The server polls metrics alongside health and keeps the machine online when
 an older agent lacks `/metrics` or when a metrics response is unusable.
 `GET /api/v1/hosts/{host}/metrics` returns the last scrape and hourly or daily
-averages. Raw samples are retained for 30 days and aggregates for 180 days.
+averages. When a poll produces no new scrape, the panel labels the last
+available readings as stale and keeps the history visible. Raw samples are retained for 30 days and aggregates for 180 days.
 The dashboard shows available memory, free disk space and load history
 across the last 24 hours. An empty series has no measurements.

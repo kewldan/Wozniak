@@ -162,6 +162,7 @@ export async function getHostMetrics(
     bucket: "hour",
     from: iso(from),
     to: iso(to),
+    stale: false,
     latest: online ? samples(now, 24) : [],
     items: online
       ? Array.from({ length: (to - from) / hour }, (_, index) =>

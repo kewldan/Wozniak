@@ -25,7 +25,8 @@ func (s *Server) handleHostMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	host := r.PathValue("host")
-	if _, err := s.hosts.GetHost(ctx, host); err != nil {
+	machine, err := s.hosts.GetHost(ctx, host)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeProblem(w, http.StatusNotFound, newProblem("Not found", http.StatusNotFound, apigen.ErrorCodeNotFound, "host "+host+" not found"))
 		} else {
@@ -43,9 +44,11 @@ func (s *Server) handleHostMetrics(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "host metrics history", err)
 		return
 	}
+	stale := len(latest) > 0 && (machine.State != string(apigen.Online) ||
+		machine.LastCheckedAt != nil && machine.LastCheckedAt.After(latest[0].At))
 	writeJSON(w, http.StatusOK, apigen.HostMetrics{
 		Host: host, Bucket: apigen.StatsBucketSize(size), From: from, To: to,
-		Latest: hostMetricPoints(latest), Items: hostMetricPoints(points),
+		Latest: hostMetricPoints(latest), Items: hostMetricPoints(points), Stale: stale,
 	})
 }
 

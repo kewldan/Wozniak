@@ -81,14 +81,16 @@ func (c *Checker) Check(ctx context.Context) error {
 		prev := c.status[host.Name]
 		obs := observed[i]
 		next := Next(prev, obs.result, obs.at)
-		if err := c.store.RecordHostCheck(ctx, record(host.Name, next, obs)); err != nil {
-			problems = append(problems, fmt.Errorf("record check of host %s: %w", host.Name, err))
-			continue
-		}
+		// Commit samples before publishing the poll timestamp. Otherwise a
+		// reader can briefly see the new poll with the previous scrape.
 		if len(obs.result.Samples) > 0 {
 			if err := c.store.RecordHostSamples(ctx, host.Name, obs.at, obs.result.Samples); err != nil {
 				problems = append(problems, fmt.Errorf("record metrics of host %s: %w", host.Name, err))
 			}
+		}
+		if err := c.store.RecordHostCheck(ctx, record(host.Name, next, obs)); err != nil {
+			problems = append(problems, fmt.Errorf("record check of host %s: %w", host.Name, err))
+			continue
 		}
 		c.status[host.Name] = next
 		if next.State != prev.State {

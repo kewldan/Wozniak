@@ -50,7 +50,7 @@ export function HostMetrics({ name }: { name: string }) {
   return (
     <div className="space-y-2 border-t pt-3">
       <p className="text-muted-foreground text-xs">
-        {error ? "Последние доступные замеры" : "Замеры"} ·{" "}
+        {error || data.stale ? "Устаревшие метрики" : "Актуальные замеры"} ·{" "}
         <time dateTime={latest}>{formatTime(latest)} UTC</time>
       </p>
       {uptime !== undefined && (
