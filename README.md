@@ -77,6 +77,12 @@ WOZNIAK_TOKEN=$(openssl rand -hex 32)
 NEXT_PUBLIC_API_MODE=real
 EOF
 )
+```
+
+For this demo, keep the `hosts` section empty if it is present in
+`config/jobs.yaml`. To monitor the VM itself, follow [the VM guide](docs/vm.md).
+
+```sh
 docker compose up -d --build
 ```
 
@@ -154,13 +160,17 @@ The server reads the file at startup, so restart it after every edit:
 docker compose restart server
 ```
 
-Put the command in a file named after the job ID:
+Create a directory with demo data to back up, then put the command in a file
+named after the job ID:
 
 ```sh
+sudo install -d -m 0700 /var/lib/wozniak-demo /var/lib/wozniak-demo/data
+printf 'Wozniak backup example\n' | sudo tee /var/lib/wozniak-demo/data/example.txt
+
 sudo tee /usr/local/lib/wozniak/jobs/nightly-backup <<'EOF'
 #!/bin/sh
 set -eu
-exec tar -czf /var/backups/etc.tar.gz -C / etc
+exec tar -czf /var/lib/wozniak-demo/nightly-backup.tar.gz -C /var/lib/wozniak-demo data
 EOF
 sudo chmod 0755 /usr/local/lib/wozniak/jobs/nightly-backup
 ```
@@ -184,11 +194,11 @@ updates and the team's own stand are in [docs/vm.md](docs/vm.md).
 
 ## States and deadlines
 
-Each job has three settings: `start_interval` (how often it must start),
-`max_duration` (how long a run may take) and `start_grace` (spare time before
-a missing start counts). The server derives two deadlines from them:
+The server derives two deadlines from the job settings:
 
-- **Finish:** start of the run + `max_duration`.
+- **Finish:** start of the run + `max_duration` + `finish_grace`.
+  The optional `finish_grace` adds time before a run is overdue.
+  It is zero by default and on versions without this setting.
 - **Next start:** last activity + `start_interval` + `start_grace`. Before the
   first run, the count starts when the server first sees the job.
 
@@ -211,7 +221,7 @@ a missing start counts). The server derives two deadlines from them:
   lock and blocks the next starts.
 - States are computed from the database, so a server restart changes nothing.
 
-The exact rules and fifteen worked examples are in
+The exact rules and worked examples are in
 [docs/state-model.md](docs/state-model.md).
 
 ## Event format
