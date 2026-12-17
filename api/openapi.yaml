@@ -989,6 +989,9 @@ components:
         - duration_ms
         - exit_code
         - message
+        - host
+        - start_host
+        - finish_host
       properties:
         run_id:
           $ref: '#/components/schemas/RunId'
@@ -1032,6 +1035,20 @@ components:
           description: |
             `message` of the finish event, otherwise of the start event;
             `null` if neither has one.
+        host:
+          type: [string, 'null']
+          maxLength: 253
+          description: |
+            Machine that ran the job: `start_host`, or `finish_host` when the
+            start was lost; `null` if neither event has a host.
+        start_host:
+          type: [string, 'null']
+          maxLength: 253
+          description: Host from the start event; `null` if the start was lost.
+        finish_host:
+          type: [string, 'null']
+          maxLength: 253
+          description: Host from the finish event; `null` until finished.
 
     EventInfo:
       type: object

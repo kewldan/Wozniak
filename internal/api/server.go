@@ -50,7 +50,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/openapi.yaml", s.handleOpenAPI)
 	mux.HandleFunc("GET /api/docs", s.handleDocs)
 	mux.Handle("GET /api/docs/", http.StripPrefix("/api/docs/", docsFiles))
-	
+
 	return mux
 }
 

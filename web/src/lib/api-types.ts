@@ -448,6 +448,15 @@ export interface components {
              *     `null` if neither has one.
              */
             message: string | null;
+            /**
+             * @description Machine that ran the job: `start_host`, or `finish_host` when the
+             *     start was lost; `null` if neither event has a host.
+             */
+            host: string | null;
+            /** @description Host from the start event; `null` if the start was lost. */
+            start_host: string | null;
+            /** @description Host from the finish event; `null` until finished. */
+            finish_host: string | null;
         };
         EventInfo: {
             /**
