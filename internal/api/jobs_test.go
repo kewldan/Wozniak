@@ -68,6 +68,7 @@ func testJob() store.Job {
 		StartIntervalSeconds: 300,
 		MaxDurationSeconds:   60,
 		StartGraceSeconds:    60,
+		FinishGraceSeconds:   30,
 		MonitoringSince:      time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC),
 	}
 }
@@ -129,8 +130,11 @@ func TestListJobs(t *testing.T) {
 	if list.Items[0].LastRun.DurationMs != nil {
 		t.Error("duration_ms is set for a run without a finish")
 	}
-	if list.Items[0].LastRun.FinishDueAt == nil || !list.Items[0].LastRun.FinishDueAt.Equal(startedAt.Add(time.Minute)) {
-		t.Errorf("finish_due_at = %v, want start + max_duration", list.Items[0].LastRun.FinishDueAt)
+	if list.Items[0].LastRun.FinishDueAt == nil || !list.Items[0].LastRun.FinishDueAt.Equal(startedAt.Add(90*time.Second)) {
+		t.Errorf("finish_due_at = %v, want start + max_duration + finish_grace", list.Items[0].LastRun.FinishDueAt)
+	}
+	if got := list.Items[0].Settings.FinishGraceSeconds; got != 30 {
+		t.Errorf("finish_grace_seconds = %d, want 30", got)
 	}
 	if list.Items[1].LastRun != nil {
 		t.Error("last_run of a job without runs must be null")

@@ -223,5 +223,6 @@ func settingsFromJob(job Job) monitor.Settings {
 		StartInterval: time.Duration(job.StartIntervalSeconds) * time.Second,
 		MaxDuration:   time.Duration(job.MaxDurationSeconds) * time.Second,
 		StartGrace:    time.Duration(job.StartGraceSeconds) * time.Second,
+		FinishGrace:   time.Duration(job.FinishGraceSeconds) * time.Second,
 	}
 }

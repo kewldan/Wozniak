@@ -72,6 +72,7 @@ func TestEvaluateDocExamples(t *testing.T) {
 		state     Status
 		since     string
 		nextDue   string
+		grace     time.Duration
 	}{
 		{
 			name:    "1 no runs, start due exactly now",
@@ -220,12 +221,62 @@ func TestEvaluateDocExamples(t *testing.T) {
 			since:     "10:04:00",
 			nextDue:   "10:09:00",
 		},
+		{
+			name:      "16 finish grace extends the finish deadline",
+			events:    []event{startAt3},
+			now:       "10:04:30",
+			runStatus: Running,
+			state:     Running,
+			since:     "10:03:00",
+			nextDue:   "10:09:00",
+			grace:     30 * time.Second,
+		},
+		{
+			name:      "17 one second after the extended finish deadline",
+			events:    []event{startAt3},
+			now:       "10:04:31",
+			runStatus: FinishOverdue,
+			late:      true,
+			state:     FinishOverdue,
+			since:     "10:04:30",
+			nextDue:   "10:09:00",
+			grace:     30 * time.Second,
+		},
+		{
+			name: "18 finish within the grace is not late",
+			events: []event{
+				startAt3,
+				{run: 0, kind: finish, at: "10:04:20"},
+			},
+			now:       "10:05:00",
+			runStatus: Succeeded,
+			state:     Succeeded,
+			since:     "10:04:20",
+			nextDue:   "10:09:00",
+			grace:     30 * time.Second,
+		},
+		{
+			name: "19 finish after the grace is late",
+			events: []event{
+				startAt3,
+				{run: 0, kind: finish, at: "10:04:40"},
+			},
+			now:       "10:05:00",
+			runStatus: Succeeded,
+			late:      true,
+			state:     Succeeded,
+			since:     "10:04:40",
+			nextDue:   "10:09:00",
+			grace:     30 * time.Second,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runs := replay(t, docSettings, tt.events)
-			job := Job{Settings: docSettings, MonitoringSince: docMonitoringSince}
+			settings := docSettings
+			settings.FinishGrace = tt.grace
+			runs := replay(t, settings, tt.events)
+			job := Job{Settings: settings, MonitoringSince: docMonitoringSince}
 			got := Evaluate(job, runs, at(tt.now))
 
 			if got.State != tt.state {
