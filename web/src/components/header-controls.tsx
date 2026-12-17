@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock3, Moon, Sun } from "lucide-react";
+import { Moon, PanelLeft, Sun, Table2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -10,23 +10,34 @@ import { useJobs } from "@/lib/api-hooks";
 import { formatUtcClock } from "@/lib/format-monitoring";
 
 export function TasksNavLink() {
-  return useMounted() ? <CurrentTasksLink /> : <TasksLink />;
+  return useMounted() ? <CurrentTasksLinks /> : <TasksLinks />;
 }
 
-function CurrentTasksLink() {
-  const pathname = usePathname();
-  return <TasksLink current={pathname === "/"} />;
+function CurrentTasksLinks() {
+  return <TasksLinks pathname={usePathname()} />;
 }
 
-function TasksLink({ current = false }: { current?: boolean }) {
+function TasksLinks({ pathname }: { pathname?: string }) {
+  const overview =
+    pathname === "/"
+      ? "page"
+      : pathname?.startsWith("/jobs/")
+        ? "location"
+        : undefined;
   return (
-    <Link
-      href="/"
-      aria-current={current ? "page" : undefined}
-      className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex h-9 items-center rounded-lg px-2.5 text-sm font-semibold aria-[current=page]:bg-blue-100/80 aria-[current=page]:text-blue-950 sm:px-3 dark:aria-[current=page]:bg-blue-400/15 dark:aria-[current=page]:text-blue-200"
-    >
-      Задачи
-    </Link>
+    <nav className="views" aria-label="Основная навигация">
+      <Link href="/" aria-current={overview}>
+        <PanelLeft aria-hidden="true" />
+        Обзор
+      </Link>
+      <Link
+        href="/table"
+        aria-current={pathname === "/table" ? "page" : undefined}
+      >
+        <Table2 aria-hidden="true" />
+        Таблица
+      </Link>
+    </nav>
   );
 }
 
@@ -48,13 +59,13 @@ export function UtcClock() {
   }, [offset]);
 
   return (
-    <div
+    <time
+      className="toolbar-clock"
       title="Текущее время в UTC"
-      className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium whitespace-nowrap tabular-nums sm:gap-2"
+      dateTime={time || undefined}
     >
-      <Clock3 aria-hidden="true" className="text-muted-foreground size-4" />
-      <time dateTime={time || undefined}>{time || "--:--"} UTC</time>
-    </div>
+      {time || "--:--"} UTC
+    </time>
   );
 }
 
@@ -79,7 +90,7 @@ export function MockDataBadge() {
   return (
     <span
       title="Панель собрана с NEXT_PUBLIC_API_MODE=mock и показывает тестовые данные"
-      className="inline-flex h-9 items-center rounded-lg bg-amber-100/75 px-2.5 text-sm font-medium text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"
+      className="demo-label"
     >
       Демо-данные
     </span>
@@ -98,7 +109,7 @@ export function ThemeToggle() {
       aria-pressed={dark}
       title={dark ? "Включить светлую тему" : "Включить тёмную тему"}
       disabled={!mounted}
-      className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-ring inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="text-muted-foreground hover:bg-muted hover:text-foreground inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg max-md:size-11"
       onClick={() => setTheme(dark ? "light" : "dark")}
     >
       <Moon aria-hidden="true" className="size-4 dark:hidden" />

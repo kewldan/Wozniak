@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -9,6 +10,7 @@ import {
   PageMessage,
   RequestError,
   StatusBadge,
+  statusAppearance,
 } from "@/components/monitoring";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api-client";
@@ -18,16 +20,24 @@ import {
   formatRunDuration,
   formatTime,
 } from "@/lib/format-monitoring";
+import { deadline, relative, shortTime } from "@/lib/job-view";
 
-export function JobDetails({ jobId }: { jobId: string }) {
+export function JobDetails({
+  jobId,
+  serverTime,
+  showHistory,
+}: {
+  jobId: string;
+  serverTime?: string;
+  showHistory: boolean;
+}) {
   const { data: job, error, isLoading, mutate } = useJob(jobId);
+  const [history, setHistory] = useState(showHistory);
+  const run = job?.last_run;
+  const limit = job && deadline(job);
 
   return (
-    <div className="space-y-5">
-      <Link href="/" className="text-link text-sm hover:underline">
-        ← Все задачи
-      </Link>
-
+    <article className="space-y-8">
       {isLoading && !error && <PageMessage>Загрузка задачи…</PageMessage>}
       {error && (
         <RequestError
@@ -37,59 +47,123 @@ export function JobDetails({ jobId }: { jobId: string }) {
           stale={Boolean(job)}
         />
       )}
-      {job && (
+      {job && limit && (
         <>
           <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-3xl font-semibold tracking-tight">
-                {job.name}
-              </h1>
+            <h1>{job.name}</h1>
+            <p className="identifier">{job.id}</p>
+            <div className="condition">
               <StatusBadge state={job.state} />
-            </div>
-            <p className="text-muted-foreground mt-1 text-sm wrap-anywhere">
-              {job.id}
-            </p>
-            {isLateFinish(job.last_run) && (
-              <p className="mt-1">
-                <LateMark>Последний запуск завершён с опозданием</LateMark>
+              <p>
+                {limit.label} до{" "}
+                <time dateTime={limit.at} title={`${formatTime(limit.at)} UTC`}>
+                  {serverTime
+                    ? shortTime(limit.at, serverTime)
+                    : formatTime(limit.at)}{" "}
+                  UTC
+                </time>
+                {serverTime && ` · ${relative(limit.at, serverTime)}`}
               </p>
-            )}
+              {isLateFinish(job.last_run) && (
+                <p>
+                  <LateMark>Последний запуск завершён с опозданием</LateMark>
+                </p>
+              )}
+            </div>
           </div>
 
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold">Параметры задания</h2>
-            <dl className="bg-card grid gap-4 rounded-xl border p-5 sm:grid-cols-2 lg:grid-cols-4">
-              {(
-                [
-                  ["Интервал запуска", job.settings.start_interval_seconds],
-                  [
-                    "Допустимая длительность",
-                    job.settings.max_duration_seconds,
-                  ],
-                  [
-                    "Запас до просрочки старта",
-                    job.settings.start_grace_seconds,
-                  ],
-                  [
-                    "Запас до просрочки завершения",
-                    job.settings.finish_grace_seconds,
-                  ],
-                ] as const
-              ).map(([label, seconds]) => (
-                <div key={label}>
-                  <dt className="text-muted-foreground text-sm">{label}</dt>
-                  <dd className="mt-1 font-medium tabular-nums">
-                    {formatInterval(seconds)}
+            <div className="section-title">
+              <h2>Последний запуск</h2>
+              <button
+                type="button"
+                aria-expanded={history}
+                onClick={() => setHistory(!history)}
+              >
+                {history ? "Скрыть историю" : "История запусков"}
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </div>
+            {run ? (
+              <dl className="fields">
+                <div>
+                  <dt>Результат</dt>
+                  <dd>
+                    <Link href={`/runs/${encodeURIComponent(run.run_id)}`}>
+                      {statusAppearance[run.status].label}
+                      {run.exit_code !== null && ` · код ${run.exit_code}`}
+                      <ChevronRight aria-hidden="true" />
+                    </Link>
                   </dd>
                 </div>
-              ))}
-            </dl>
+                <div>
+                  <dt>Начало (UTC)</dt>
+                  <dd>{formatTime(run.started_at)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    {run.finished_at
+                      ? "Завершение (UTC)"
+                      : "Срок завершения (UTC)"}
+                  </dt>
+                  <dd>{formatTime(run.finished_at ?? run.finish_due_at)}</dd>
+                </div>
+                <div>
+                  <dt>Длительность</dt>
+                  <dd>{formatRunDuration(run)}</dd>
+                </div>
+                {run.message && (
+                  <div>
+                    <dt>Сообщение</dt>
+                    <dd>{run.message}</dd>
+                  </div>
+                )}
+              </dl>
+            ) : (
+              <PageMessage>Запусков пока нет.</PageMessage>
+            )}
           </section>
 
-          <RunHistory key={jobId} jobId={jobId} hasJobError={Boolean(error)} />
+          {history && (
+            <RunHistory
+              key={jobId}
+              jobId={jobId}
+              hasJobError={Boolean(error)}
+            />
+          )}
+
+          <section className="space-y-3">
+            <h2>Условия мониторинга</h2>
+            <dl className="fields">
+              <div>
+                <dt>Старт не позже (UTC)</dt>
+                <dd>{formatTime(job.next_start_due_at)}</dd>
+              </div>
+              <div>
+                <dt>Интервал запуска</dt>
+                <dd>{formatInterval(job.settings.start_interval_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Допустимая длительность</dt>
+                <dd>{formatInterval(job.settings.max_duration_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Запас до просрочки старта</dt>
+                <dd>{formatInterval(job.settings.start_grace_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Запас до просрочки завершения</dt>
+                <dd>
+                  {job.settings.finish_grace_seconds == null
+                    ? "—"
+                    : formatInterval(job.settings.finish_grace_seconds)}
+                </dd>
+              </div>
+            </dl>
+          </section>
         </>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -109,7 +183,7 @@ function RunHistory({
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">История запусков</h2>
+      <h2>История запусков</h2>
       {isLoading && !error && <PageMessage>Загрузка истории…</PageMessage>}
       {error && !hasJobError && (
         <RequestError

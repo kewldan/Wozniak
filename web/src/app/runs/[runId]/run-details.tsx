@@ -18,7 +18,7 @@ export function RunDetails({ runId }: { runId: string }) {
   const { data: run, error, isLoading, mutate } = useRun(runId);
 
   return (
-    <div className="space-y-5">
+    <div className="run-page space-y-5">
       {run && (
         <Link
           href={`/jobs/${encodeURIComponent(run.job_id)}`}
