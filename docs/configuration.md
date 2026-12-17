@@ -77,7 +77,7 @@ hosts:
 | `address` | yes | `host:port` of `jobrun agent` on that machine (FQDN or IP) |
 
 The section is optional. With machines listed, the server needs
-`WOZNIAK_AGENT_TOKEN`. Every poll is `GET /healthz` with a 3 s timeout. A
+`WOZNIAK_AGENT_TOKEN`. The server requests `GET /healthz` first and then `GET /metrics` within the same poll timeout. A
 machine changes state after two failed polls in a row:
 
 | State | Meaning |
@@ -121,6 +121,7 @@ token that lets it report runs; neither runs anything on it.
 | `WOZNIAK_TOKEN` | unset | Sender token |
 | `WOZNIAK_AGENT_TOKEN` | unset | Agent token; `jobrun agent` refuses to start without it |
 | `WOZNIAK_AGENT_LISTEN` | `127.0.0.1:9105` | Agent address |
+| `WOZNIAK_AGENT_DISKS` | unset | Comma-separated absolute paths for additional filesystems, up to 16 including `/` |
 | `WOZNIAK_START_BUDGET` | `10s` | Total time to deliver start, up to `1m` |
 | `WOZNIAK_FINISH_BUDGET` | `1m` | Total time to deliver finish, up to `10m` |
 | `WOZNIAK_RETRY_BACKOFF` | `500ms` | First base retry pause, up to `10m` |
@@ -175,7 +176,7 @@ platforms omit `resources`. No sampling failure changes the exit code.
 
 `jobrun agent` runs as
 [`wozniak-agent.service`](../deploy/systemd/wozniak-agent.service): a small
-HTTP server with one endpoint, `GET /healthz`
+HTTP server with two read endpoints, `GET /healthz` and `GET /metrics`
 ([`api/agent.yaml`](../api/agent.yaml)), that answers the hostname, jobrun
 version and start time. Every request needs the agent token. The agent
 accepts no commands and runs as a throwaway system user without
@@ -223,3 +224,23 @@ diagnosis and does not resend them, to avoid duplicate messages. A confirmed
 Telegram rate limit returns the message to the queue for a later attempt.
 An error while queuing an alert does not discard the accepted job event.
 Delivery failures appear in the server logs.
+
+## Machine resource metrics
+
+The agent serves token-protected Prometheus text at `GET /metrics`.
+On Linux it reads system uptime, load averages and memory from `/proc`, and
+filesystem capacity from `statfs`. On other platforms it reports agent
+uptime only. The root filesystem is always included on Linux. Add other
+absolute paths with `WOZNIAK_AGENT_DISKS`, for example
+`WOZNIAK_AGENT_DISKS=/var/lib/postgresql,/mnt/data`. Use paths readable by the
+agent's systemd user. Restart the agent after changing its environment. Pass
+this variable again when rerunning `deploy/install.sh` with sender settings.
+
+The server polls metrics alongside health and keeps the machine online when
+an older agent lacks `/metrics` or when a metrics response is unusable.
+`GET /api/v1/hosts/{host}/metrics` returns the last scrape and hourly or daily
+averages. When a poll produces no new scrape, the panel labels the last
+available readings as stale and keeps the history visible. Raw samples have a
+30-day retention policy and aggregates have a 180-day retention policy.
+The dashboard shows available memory, free disk space and load history
+across the last 24 hours. An empty series has no measurements.

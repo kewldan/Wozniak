@@ -9,8 +9,8 @@ info:
     to the server (push), see `api/openapi.yaml`.
 
     The agent only returns data. It has no endpoint that changes the
-    machine or runs a command, so a stolen agent token reveals the agent
-    version and uptime and nothing else.
+    machine or runs a command, so the token grants read access to agent status
+    and machine resource gauges.
 
     ## Authentication
 
@@ -57,6 +57,24 @@ paths:
               schema:
                 type: string
               example: Bearer
+
+  /metrics:
+    get:
+      tags: [agent]
+      operationId: getHostMetrics
+      summary: Machine resource gauges in Prometheus text format
+      responses:
+        '200':
+          description: Uptime and available load, memory and filesystem metrics.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # TYPE wozniak_host_uptime_seconds gauge
+                wozniak_host_uptime_seconds 1200
+        '401':
+          description: Missing or wrong agent token.
 
 components:
   securitySchemes:

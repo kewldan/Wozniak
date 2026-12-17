@@ -248,6 +248,13 @@ scenario_agent() {
   check "agent version" "$(host e2e-agent agent_version)" dev
   check "agent error" "$(host e2e-agent error)" null
   check "agent without token" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$agent_port/healthz")" 401
+  check "metrics without token" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$agent_port/metrics")" 401
+  local uptime
+  uptime="$(api /hosts/e2e-agent/metrics | python3 -c '
+import json, sys
+print(any(p["metric"] == "uptime_seconds" and p["value"] >= 0 for p in json.load(sys.stdin)["latest"]))
+')"
+  check "agent uptime was stored" "$uptime" True
   stop_agent
   wait_for "e2e-agent agent_down" 20 host_state_is e2e-agent agent_down || true
   check "stopped agent state" "$(host e2e-agent state)" agent_down

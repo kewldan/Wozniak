@@ -31,6 +31,30 @@ type Host struct {
 	RemovedAt      *time.Time `json:"removed_at"`
 }
 
+type HostSample struct {
+	At       time.Time `json:"at"`
+	HostName string    `json:"host_name"`
+	Metric   string    `json:"metric"`
+	Mount    string    `json:"mount"`
+	Value    float64   `json:"value"`
+}
+
+type HostSamplesDaily struct {
+	Bucket   interface{} `json:"bucket"`
+	HostName string      `json:"host_name"`
+	Metric   string      `json:"metric"`
+	Mount    string      `json:"mount"`
+	Value    float64     `json:"value"`
+}
+
+type HostSamplesHourly struct {
+	Bucket   interface{} `json:"bucket"`
+	HostName string      `json:"host_name"`
+	Metric   string      `json:"metric"`
+	Mount    string      `json:"mount"`
+	Value    float64     `json:"value"`
+}
+
 type Job struct {
 	ID                   string     `json:"id"`
 	Name                 string     `json:"name"`

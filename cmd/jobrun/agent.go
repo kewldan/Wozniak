@@ -30,6 +30,7 @@ const (
 type agentConfig struct {
 	listen string
 	token  string
+	disks  []string
 }
 
 func loadAgentConfig(getenv func(string) string) (agentConfig, error) {
@@ -48,6 +49,11 @@ func loadAgentConfig(getenv func(string) string) (agentConfig, error) {
 	if len(strings.TrimSpace(cfg.token)) < minAgentTokenLength {
 		return agentConfig{}, fmt.Errorf("WOZNIAK_AGENT_TOKEN must be at least %d characters", minAgentTokenLength)
 	}
+	disks, err := agentDisks(getenv("WOZNIAK_AGENT_DISKS"))
+	if err != nil {
+		return agentConfig{}, err
+	}
+	cfg.disks = disks
 	return cfg, nil
 }
 
@@ -57,6 +63,7 @@ type agent struct {
 	token     string
 	startedAt time.Time
 	now       func() time.Time
+	disks     []string
 }
 
 func newAgent(token string) *agent {
@@ -71,6 +78,7 @@ func newAgent(token string) *agent {
 func (a *agent) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealth)
+	mux.HandleFunc("GET /metrics", a.handleMetrics)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(token)), []byte(a.token)) != 1 {
@@ -106,7 +114,9 @@ func runAgent(getenv func(string) string, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := serveAgent(ctx, listener, newAgent(cfg.token), stderr); err != nil {
+	a := newAgent(cfg.token)
+	a.disks = cfg.disks
+	if err := serveAgent(ctx, listener, a, stderr); err != nil {
 		_, _ = fmt.Fprintf(stderr, "jobrun agent: %v\n", err)
 		return 1
 	}

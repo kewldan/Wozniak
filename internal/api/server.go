@@ -16,24 +16,26 @@ import (
 const healthTimeout = 2 * time.Second
 
 type Server struct {
-	pool    *pgxpool.Pool
-	events  EventRecorder
-	metrics MetricsReader
-	panel   PanelReader
-	hosts   HostReader
-	token   string
+	pool        *pgxpool.Pool
+	events      EventRecorder
+	metrics     MetricsReader
+	panel       PanelReader
+	hosts       HostReader
+	hostMetrics HostMetricsReader
+	token       string
 }
 
 func New(pool *pgxpool.Pool, events EventRecorder, token string) *Server {
 	queries := store.New(pool)
 
 	return &Server{
-		pool:    pool,
-		events:  events,
-		metrics: queries,
-		panel:   queries,
-		hosts:   queries,
-		token:   token,
+		pool:        pool,
+		events:      events,
+		metrics:     queries,
+		panel:       queries,
+		hosts:       queries,
+		hostMetrics: queries,
+		token:       token,
 	}
 }
 
@@ -51,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/runs/{run_id}", s.handleGetRun)
 	mux.HandleFunc("GET /api/v1/hosts", s.handleListHosts)
 	mux.HandleFunc("GET /api/v1/hosts/{host}", s.handleGetHost)
+	mux.HandleFunc("GET /api/v1/hosts/{host}/metrics", s.handleHostMetrics)
 	mux.HandleFunc("GET /api/openapi.yaml", s.handleOpenAPI)
 	mux.HandleFunc("GET /api/docs", s.handleDocs)
 	mux.Handle("GET /api/docs/", http.StripPrefix("/api/docs/", docsFiles))
