@@ -18,8 +18,9 @@ a timer for each job ID (default: every command in examples/jobs).
 
 Set WOZNIAK_URL and WOZNIAK_TOKEN to write $env_file.
 Also set WOZNIAK_AGENT_TOKEN (and WOZNIAK_AGENT_LISTEN, default
-127.0.0.1:9105) to run the agent the server polls; with a token in
-$env_file the script enables wozniak-agent.service.
+127.0.0.1:9105) to run the agent the server polls. Set WOZNIAK_AGENT_DISKS
+to a comma-separated list of extra paths. The root filesystem is always included.
+With a token in $env_file the script enables wozniak-agent.service.
 Set JOBRUN_BIN to install a prebuilt jobrun instead of building it.
 USAGE
 }
@@ -48,6 +49,9 @@ build_jobrun() {
 
 write_env() {
   install -d -m 0755 /etc/wozniak
+  if [[ "${WOZNIAK_AGENT_DISKS:-}" == *$'\n'* || "${WOZNIAK_AGENT_DISKS:-}" == *$'\r'* ]]; then
+    die "WOZNIAK_AGENT_DISKS must fit on one line"
+  fi
   if [[ -n "${WOZNIAK_URL:-}" && -n "${WOZNIAK_TOKEN:-}" ]]; then
     local next
     next="$(mktemp /etc/wozniak/.jobrun.env.XXXXXX)"
@@ -55,6 +59,9 @@ write_env() {
     if [[ -n "${WOZNIAK_AGENT_TOKEN:-}" ]]; then
       printf 'WOZNIAK_AGENT_TOKEN=%s\nWOZNIAK_AGENT_LISTEN=%s\n' \
         "$WOZNIAK_AGENT_TOKEN" "${WOZNIAK_AGENT_LISTEN:-127.0.0.1:9105}" >>"$next"
+    fi
+    if [[ -n "${WOZNIAK_AGENT_DISKS:-}" ]]; then
+      printf 'WOZNIAK_AGENT_DISKS=%s\n' "$WOZNIAK_AGENT_DISKS" >>"$next"
     fi
     chown root:root "$next"
     chmod 0600 "$next"
