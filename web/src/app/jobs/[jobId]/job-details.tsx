@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { JobTrendCharts } from "@/components/metric-charts";
 import {
   isLateFinish,
   LateMark,
@@ -82,6 +83,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
             </dl>
           </section>
 
+          <JobTrendCharts jobId={job.id} parentFailed={Boolean(error)} />
           <RunHistory key={jobId} jobId={jobId} hasJobError={Boolean(error)} />
         </>
       )}

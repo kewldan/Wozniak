@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RunMetricsCharts } from "@/components/metric-charts";
 import {
   PageMessage,
   RequestError,
@@ -69,6 +70,7 @@ export function RunDetails({ runId }: { runId: string }) {
             ]}
           />
 
+          <RunMetricsCharts runId={run.run_id} parentFailed={Boolean(error)} />
           <div className="grid gap-4 md:grid-cols-2">
             <RunEvent title="Событие старта" event={run.start} />
             <RunEvent title="Событие завершения" event={run.finish} />

@@ -1,5 +1,5 @@
 import type { components } from "./api-types";
-import { mockJobs, mockRuns } from "./mocks";
+import { mockJobs, mockRunMetrics, mockRuns } from "./mocks";
 
 type Schemas = components["schemas"];
 export const apiMode =
@@ -7,6 +7,7 @@ export const apiMode =
 const useMocks = apiMode === "mock";
 const jobsPath = "/api/v1/jobs";
 const runsPageSize = 10;
+const jobTrendLimit = 50;
 const requestTimeout = 8_000;
 
 type ErrorCode = Schemas["ErrorCode"];
@@ -98,4 +99,57 @@ export async function getRun(runId: string): Promise<Schemas["RunDetail"]> {
     throw new ApiError(404, "not_found");
   }
   return run;
+}
+
+export async function getRunMetrics(
+  runId: string,
+): Promise<Schemas["RunMetrics"]> {
+  if (!useMocks) {
+    return getJson(`/api/v1/runs/${encodeURIComponent(runId)}/metrics`);
+  }
+
+  return mockRunMetrics(await getRun(runId));
+}
+
+export async function getJobTrend(jobId: string): Promise<Schemas["JobTrend"]> {
+  if (!useMocks) {
+    return getJson(
+      `${jobsPath}/${encodeURIComponent(jobId)}/trend?limit=${jobTrendLimit}`,
+    );
+  }
+
+  await getJob(jobId);
+  const items = mockRuns
+    .flatMap((run) => {
+      if (
+        run.job_id !== jobId ||
+        !run.finish ||
+        run.exit_code === null ||
+        (run.status !== "succeeded" && run.status !== "failed")
+      ) {
+        return [];
+      }
+
+      const duration = run.finish.reported_duration_ms;
+      const metrics = mockRunMetrics(run);
+      const point: Schemas["TrendPoint"] = {
+        run_id: run.run_id,
+        finished_at: run.finish.received_at,
+        status: run.status,
+        late: run.late,
+        exit_code: run.exit_code,
+        duration_ms: duration,
+        cpu_time_ms: metrics.cpu_time_ms,
+        avg_cpu_percent:
+          metrics.cpu_time_ms === null || duration === 0
+            ? null
+            : (metrics.cpu_time_ms / duration) * 100,
+        peak_rss_bytes: metrics.peak_rss_bytes,
+      };
+      return [point];
+    })
+    .sort((a, b) => a.finished_at.localeCompare(b.finished_at))
+    .slice(-jobTrendLimit);
+
+  return { job_id: jobId, items };
 }
