@@ -1,5 +1,13 @@
 import useSWR from "swr";
-import { ApiError, getJob, getJobRuns, getJobs, getRun } from "./api-client";
+import {
+  ApiError,
+  getJob,
+  getJobRuns,
+  getJobs,
+  getJobTrend,
+  getRun,
+  getRunMetrics,
+} from "./api-client";
 
 const options = {
   refreshInterval: 10_000,
@@ -27,4 +35,18 @@ export function useJobRuns(jobId: string, cursor: string | null) {
 
 export function useRun(runId: string) {
   return useSWR(["run", runId], ([, id]) => getRun(id), options);
+}
+
+export function useRunMetrics(runId: string) {
+  return useSWR(["run-metrics", runId], ([, id]) => getRunMetrics(id), {
+    ...options,
+    keepPreviousData: false,
+  });
+}
+
+export function useJobTrend(jobId: string) {
+  return useSWR(["job-trend", jobId], ([, id]) => getJobTrend(id), {
+    ...options,
+    keepPreviousData: false,
+  });
 }
