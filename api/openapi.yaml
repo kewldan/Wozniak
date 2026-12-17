@@ -677,6 +677,48 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/hosts/{host}/metrics:
+    get:
+      tags: [hosts]
+      operationId: getHostMetrics
+      summary: Get the latest machine metrics and bucketed history
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/HostName'
+        - name: bucket
+          in: query
+          schema:
+            $ref: '#/components/schemas/StatsBucketSize'
+          description: Aggregation bucket. Defaults to hour.
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Start of the range. Defaults to 24 hours before to for hourly buckets.
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: End of the range. Defaults to the current time.
+      responses:
+        '200':
+          description: The latest scrape and averages for the requested range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostMetrics'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/v1/health:
     get:
       tags: [service]
@@ -1346,6 +1388,52 @@ components:
             Short reason of the latest failed poll, for example
             `connection refused` or `no answer within 3 s`; `null` when the
             latest poll succeeded.
+
+    HostMetrics:
+      type: object
+      required: [host, bucket, from, to, latest, items, stale]
+      properties:
+        host:
+          $ref: '#/components/schemas/HostName'
+        bucket:
+          $ref: '#/components/schemas/StatsBucketSize'
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        stale:
+          type: boolean
+          description: A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet.
+        latest:
+          type: array
+          description: Latest available scrape regardless of the requested range.
+          items:
+            $ref: '#/components/schemas/HostMetricPoint'
+        items:
+          type: array
+          description: Averages by bucket and series, ordered by time. Missing series have no points.
+          items:
+            $ref: '#/components/schemas/HostMetricPoint'
+
+    HostMetricPoint:
+      type: object
+      required: [at, metric, mount, value]
+      properties:
+        at:
+          type: string
+          format: date-time
+        metric:
+          type: string
+          enum: [uptime_seconds, load1, load5, load15, memory_total_bytes, memory_available_bytes, disk_total_bytes, disk_available_bytes]
+        mount:
+          type: [string, 'null']
+          description: Configured filesystem path for disk metrics.
+        value:
+          type: number
+          format: double
+          minimum: 0
 
     HostList:
       type: object

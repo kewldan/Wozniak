@@ -1,6 +1,7 @@
 package hostcheck
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,12 +15,14 @@ import (
 
 	"github.com/kewldan/Wozniak/internal/agentapi"
 	"github.com/kewldan/Wozniak/internal/apigen"
+	"github.com/kewldan/Wozniak/internal/hostmetrics"
 )
 
 const (
 	DefaultTimeout   = 3 * time.Second
 	maxAnswerBytes   = 4 << 10
 	maxVersionLength = 64
+	maxMetricsBytes  = 128 << 10
 )
 
 type Prober struct {
@@ -83,12 +86,39 @@ func (p *Prober) Probe(ctx context.Context, address string) Result {
 		}
 		return Result{State: apigen.AgentDown, Error: "agent sent an invalid answer"}
 	}
-	return Result{State: apigen.Online, Health: agentapi.AgentHealth{
+	return Result{State: apigen.Online, Samples: p.scrapeMetrics(ctx, address), Health: agentapi.AgentHealth{
 		Host:      *answer.Host,
 		Version:   truncate(*answer.Version, maxVersionLength),
 		StartedAt: answer.StartedAt,
 		AgentTime: answer.AgentTime,
 	}}
+}
+
+// Older agents and temporarily unavailable metrics still have a valid health state.
+func (p *Prober) scrapeMetrics(ctx context.Context, address string) []hostmetrics.Sample {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/metrics", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Authorization", "Bearer "+p.token)
+	req.Header.Set("Accept", "text/plain; version=0.0.4")
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMetricsBytes+1))
+	if err != nil || len(body) > maxMetricsBytes {
+		return nil
+	}
+	samples, err := hostmetrics.Parse(bytes.NewReader(body))
+	if err != nil {
+		return nil
+	}
+	return samples
 }
 
 func classify(err error, timeout time.Duration) Result {

@@ -30,6 +30,26 @@ func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
 	return i, err
 }
 
+const getJobForNotification = `-- name: GetJobForNotification :one
+SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds FROM jobs WHERE id = $1 AND removed_at IS NULL FOR NO KEY UPDATE
+`
+
+func (q *Queries) GetJobForNotification(ctx context.Context, id string) (Job, error) {
+	row := q.db.QueryRow(ctx, getJobForNotification, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StartIntervalSeconds,
+		&i.MaxDurationSeconds,
+		&i.StartGraceSeconds,
+		&i.MonitoringSince,
+		&i.RemovedAt,
+		&i.FinishGraceSeconds,
+	)
+	return i, err
+}
+
 const listJobs = `-- name: ListJobs :many
 SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds FROM jobs WHERE removed_at IS NULL ORDER BY id
 `
