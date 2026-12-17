@@ -45,21 +45,35 @@ type Notification struct {
 	Status monitor.Status
 }
 
-// TakeNotification consumes the next message before sending it. Telegram has
-// no deduplication key, so an ambiguous send must not be repeated on restart.
-func (q *Queries) TakeNotification(ctx context.Context) (Notification, error) {
+// PeekNotification leaves the message pending while the HTTP request is prepared.
+func (q *Queries) PeekNotification(ctx context.Context) (Notification, error) {
 	var n Notification
 	err := q.db.QueryRow(ctx, `
-DELETE FROM telegram_outbox
-WHERE id = (SELECT id FROM telegram_outbox ORDER BY id LIMIT 1 FOR UPDATE)
-  AND ready_at <= now()
-RETURNING id, job_id, status`).Scan(&n.ID, &n.JobID, &n.Status)
+SELECT id, job_id, status FROM (
+  SELECT id, job_id, status, ready_at
+  FROM telegram_outbox WHERE dispatch_started_at IS NULL
+  ORDER BY id LIMIT 1
+) AS next WHERE ready_at <= now()`).Scan(&n.ID, &n.JobID, &n.Status)
 	return n, err
 }
 
-func (q *Queries) RetryNotification(ctx context.Context, n Notification, delay time.Duration) error {
+// BeginNotification records the dispatch boundary and lets only one worker
+// send the request. An attempt with an unknown outcome is not sent again.
+func (q *Queries) BeginNotification(ctx context.Context, id int64) (bool, error) {
+	tag, err := q.db.Exec(ctx, `
+UPDATE telegram_outbox SET dispatch_started_at = now()
+WHERE id = $1 AND dispatch_started_at IS NULL AND ready_at <= now()`, id)
+	return tag.RowsAffected() == 1, err
+}
+
+func (q *Queries) FinishNotification(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, `DELETE FROM telegram_outbox WHERE id = $1 AND dispatch_started_at IS NOT NULL`, id)
+	return err
+}
+
+func (q *Queries) RetryNotification(ctx context.Context, id int64, delay time.Duration) error {
 	_, err := q.db.Exec(ctx, `
-INSERT INTO telegram_outbox (id, job_id, status, ready_at)
-VALUES ($1, $2, $3, now() + $4 * INTERVAL '1 second')`, n.ID, n.JobID, string(n.Status), delay.Seconds())
+UPDATE telegram_outbox SET ready_at = now() + $2 * INTERVAL '1 second', dispatch_started_at = NULL
+WHERE id = $1 AND dispatch_started_at IS NOT NULL`, id, delay.Seconds())
 	return err
 }

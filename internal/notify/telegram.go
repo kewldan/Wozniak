@@ -18,8 +18,10 @@ import (
 )
 
 type Queue interface {
-	TakeNotification(context.Context) (store.Notification, error)
-	RetryNotification(context.Context, store.Notification, time.Duration) error
+	PeekNotification(context.Context) (store.Notification, error)
+	BeginNotification(context.Context, int64) (bool, error)
+	FinishNotification(context.Context, int64) error
+	RetryNotification(context.Context, int64, time.Duration) error
 }
 
 type Telegram struct {
@@ -54,37 +56,49 @@ func (t *Telegram) Run(ctx context.Context, queue Queue) {
 }
 
 func (t *Telegram) deliver(ctx context.Context, queue Queue) error {
-	n, err := queue.TakeNotification(ctx)
+	n, err := queue.PeekNotification(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	retryAfter, err := t.send(ctx, n)
-	if retryAfter > 0 {
-		return queue.RetryNotification(ctx, n, retryAfter)
-	}
+	req, err := t.request(ctx, n)
 	if err != nil {
-		return fmt.Errorf("job %s (%s): %w", n.JobID, n.Status, err)
+		return err
 	}
-	return nil
+	started, err := queue.BeginNotification(ctx, n.ID)
+	if err != nil || !started {
+		return err
+	}
+	retryAfter, sendErr := t.send(req)
+	if retryAfter > 0 {
+		return queue.RetryNotification(ctx, n.ID, retryAfter)
+	}
+	if sendErr != nil {
+		return fmt.Errorf("job %s (%s): %w", n.JobID, n.Status, sendErr)
+	}
+	return queue.FinishNotification(ctx, n.ID)
 }
 
-func (t *Telegram) send(ctx context.Context, n store.Notification) (time.Duration, error) {
+func (t *Telegram) request(ctx context.Context, n store.Notification) (*http.Request, error) {
 	payload := struct {
 		ChatID string `json:"chat_id"`
 		Text   string `json:"text"`
 	}{t.chatID, "Wozniak · " + n.JobID + "\n" + message[n.Status]}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return 0, errors.New("cannot encode message")
+		return nil, errors.New("cannot encode message")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return 0, errors.New("cannot create request")
+		return nil, errors.New("cannot create request")
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return req, nil
+}
+
+func (t *Telegram) send(req *http.Request) (time.Duration, error) {
 	resp, err := t.client.Do(req)
 	if err != nil {
 		// The HTTP error can contain the bot token in the URL.

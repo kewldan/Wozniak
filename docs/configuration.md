@@ -213,9 +213,13 @@ environment. The wrapper and agent do not need either value.
 The server alerts on a failed job, a missing finish, or a missed start. A
 subsequent successful run sends a recovery message. Starting another run
 leaves the previous problem active until success or a different problem.
-The server stores transitions and queued alerts in PostgreSQL so ordinary
-restarts preserve them. When Telegram explicitly rate-limits a message, the
-server delays it by Telegram's retry interval. It does not repeat deliveries
-whose result is unknown (for example a connection loss after sending), to
-avoid duplicate messages. A server crash after a message is claimed can
-therefore lose that message. Delivery failures appear in the server logs.
+PostgreSQL stores transitions and queued alerts across restarts. Preparing
+a request leaves the alert queued. Just before dispatch, the server records
+the start of the attempt in PostgreSQL. If it stops before that record is
+written, the next worker can deliver the alert. Once the attempt is marked,
+the server cannot distinguish a crash before the network call from a loss
+of the Telegram response. It keeps unconfirmed attempts in the outbox for
+diagnosis and does not resend them, to avoid duplicate messages. A confirmed
+Telegram rate limit returns the message to the queue for a later attempt.
+An error while queuing an alert does not discard the accepted job event.
+Delivery failures appear in the server logs.
