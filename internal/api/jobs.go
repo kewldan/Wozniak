@@ -200,6 +200,9 @@ func runToAPI(run store.Run, settings monitor.Settings, now time.Time) apigen.Ru
 		FinishedAt: utcPtr(run.FinishReceivedAt),
 		ExitCode:   exitCodePtr(run.ExitCode),
 		Message:    runMessage(run),
+		Host:       runHost(run),
+		StartHost:  run.StartHost,
+		FinishHost: run.FinishHost,
 	}
 
 	if state.FinishDueAt != (time.Time{}) {
@@ -226,6 +229,9 @@ func runDetailToAPI(run store.Run, settings monitor.Settings, now time.Time) api
 		FinishedAt: utcPtr(run.FinishReceivedAt),
 		ExitCode:   exitCodePtr(run.ExitCode),
 		Message:    runMessage(run),
+		Host:       runHost(run),
+		StartHost:  run.StartHost,
+		FinishHost: run.FinishHost,
 	}
 
 	if state.FinishDueAt != (time.Time{}) {
@@ -319,4 +325,11 @@ func runMessage(run store.Run) *string {
 		return run.FinishMessage
 	}
 	return run.StartMessage
+}
+
+func runHost(run store.Run) *string {
+	if run.StartHost != nil {
+		return run.StartHost
+	}
+	return run.FinishHost
 }
