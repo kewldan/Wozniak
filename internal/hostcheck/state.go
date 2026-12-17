@@ -5,14 +5,16 @@ import (
 
 	"github.com/kewldan/Wozniak/internal/agentapi"
 	"github.com/kewldan/Wozniak/internal/apigen"
+	"github.com/kewldan/Wozniak/internal/hostmetrics"
 )
 
 const FailuresToChange = 2
 
 type Result struct {
-	State  apigen.HostState
-	Error  string
-	Health agentapi.AgentHealth
+	State   apigen.HostState
+	Error   string
+	Health  agentapi.AgentHealth
+	Samples []hostmetrics.Sample
 }
 
 func (r Result) OK() bool {

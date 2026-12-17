@@ -25,3 +25,11 @@ SELECT * FROM (
       coalesce(start_received_at, finish_received_at) DESC, run_id DESC)
 ) AS state_runs
 ORDER BY job_id, first_seen_at, run_id;
+
+-- name: ListStateRunsForJob :many
+SELECT * FROM (
+  (SELECT * FROM runs WHERE runs.job_id = $1 ORDER BY first_seen_at DESC, run_id DESC LIMIT 1)
+  UNION
+  (SELECT * FROM runs WHERE runs.job_id = $1
+    ORDER BY coalesce(start_received_at, finish_received_at) DESC, run_id DESC LIMIT 1)
+) AS state_runs;

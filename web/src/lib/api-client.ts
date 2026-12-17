@@ -103,3 +103,70 @@ export async function getRun(runId: string): Promise<Schemas["RunDetail"]> {
 export async function getHosts(): Promise<Schemas["HostList"]> {
   return useMocks ? mockHosts : getJson("/api/v1/hosts");
 }
+
+export async function getHostMetrics(
+  host: string,
+): Promise<Schemas["HostMetrics"]> {
+  if (!useMocks) {
+    return getJson(`/api/v1/hosts/${encodeURIComponent(host)}/metrics`);
+  }
+  const now = Date.now();
+  const hour = 60 * 60 * 1000;
+  const from = Math.floor((now - 24 * hour) / hour) * hour;
+  const to = Math.ceil(now / hour) * hour;
+  const iso = (at: number) => new Date(at).toISOString();
+  const gib = 1024 ** 3;
+  function samples(at: number, index: number): Schemas["HostMetricPoint"][] {
+    const variation = Math.sin(index / 2);
+    return [
+      {
+        at: iso(at),
+        metric: "uptime_seconds",
+        mount: null,
+        value: (48 + index) * 3600,
+      },
+      { at: iso(at), metric: "load1", mount: null, value: 0.6 + variation / 3 },
+      { at: iso(at), metric: "load5", mount: null, value: 0.5 + variation / 4 },
+      {
+        at: iso(at),
+        metric: "load15",
+        mount: null,
+        value: 0.4 + variation / 5,
+      },
+      {
+        at: iso(at),
+        metric: "memory_total_bytes",
+        mount: null,
+        value: 8 * gib,
+      },
+      {
+        at: iso(at),
+        metric: "memory_available_bytes",
+        mount: null,
+        value: (4 + variation / 2) * gib,
+      },
+      { at: iso(at), metric: "disk_total_bytes", mount: "/", value: 64 * gib },
+      {
+        at: iso(at),
+        metric: "disk_available_bytes",
+        mount: "/",
+        value: (32 - index / 16) * gib,
+      },
+    ];
+  }
+  const online = mockHosts.items.some(
+    (machine) => machine.name === host && machine.state === "online",
+  );
+  return {
+    host,
+    bucket: "hour",
+    from: iso(from),
+    to: iso(to),
+    latest: online ? samples(now, 24) : [],
+    items: online
+      ? Array.from({ length: (to - from) / hour }, (_, index) =>
+          samples(from + index * hour, index),
+        ).flat()
+      : [],
+  };
+}

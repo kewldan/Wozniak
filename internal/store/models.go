@@ -31,6 +31,30 @@ type Host struct {
 	RemovedAt      *time.Time `json:"removed_at"`
 }
 
+type HostSample struct {
+	At       time.Time `json:"at"`
+	HostName string    `json:"host_name"`
+	Metric   string    `json:"metric"`
+	Mount    string    `json:"mount"`
+	Value    float64   `json:"value"`
+}
+
+type HostSamplesDaily struct {
+	Bucket   interface{} `json:"bucket"`
+	HostName string      `json:"host_name"`
+	Metric   string      `json:"metric"`
+	Mount    string      `json:"mount"`
+	Value    float64     `json:"value"`
+}
+
+type HostSamplesHourly struct {
+	Bucket   interface{} `json:"bucket"`
+	HostName string      `json:"host_name"`
+	Metric   string      `json:"metric"`
+	Mount    string      `json:"mount"`
+	Value    float64     `json:"value"`
+}
+
 type Job struct {
 	ID                   string     `json:"id"`
 	Name                 string     `json:"name"`
@@ -40,6 +64,12 @@ type Job struct {
 	MonitoringSince      time.Time  `json:"monitoring_since"`
 	RemovedAt            *time.Time `json:"removed_at"`
 	FinishGraceSeconds   int32      `json:"finish_grace_seconds"`
+}
+
+type JobNotificationState struct {
+	JobID      string    `json:"job_id"`
+	Problem    *string   `json:"problem"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
 type Run struct {
@@ -91,4 +121,11 @@ type RunSamplesHourly struct {
 	CpuPercentSum int64       `json:"cpu_percent_sum"`
 	Samples       int64       `json:"samples"`
 	MaxRssBytes   interface{} `json:"max_rss_bytes"`
+}
+
+type TelegramOutbox struct {
+	ID      int64     `json:"id"`
+	JobID   string    `json:"job_id"`
+	Status  string    `json:"status"`
+	ReadyAt time.Time `json:"ready_at"`
 }

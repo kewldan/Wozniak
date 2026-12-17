@@ -69,8 +69,8 @@ func TestAgentHealth(t *testing.T) {
 		{name: "no token", path: "/healthz", status: http.StatusUnauthorized},
 		{name: "wrong token", path: "/healthz", auth: "Bearer " + strings.Repeat("x", len(testAgentToken)), status: http.StatusUnauthorized},
 		{name: "wrong scheme", path: "/healthz", auth: "Basic " + testAgentToken, status: http.StatusUnauthorized},
-		{name: "unknown path without token", path: "/metrics", status: http.StatusUnauthorized},
-		{name: "unknown path", path: "/metrics", auth: "Bearer " + testAgentToken, status: http.StatusNotFound},
+		{name: "metrics without token", path: "/metrics", status: http.StatusUnauthorized},
+		{name: "unknown path", path: "/missing", auth: "Bearer " + testAgentToken, status: http.StatusNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req, err := http.NewRequest(http.MethodGet, srv.URL+tc.path, nil)

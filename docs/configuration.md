@@ -15,6 +15,7 @@ Secrets stay out of Git: `.env`, `config/jobs.yaml` and
 | `WOZNIAK_JOBS_FILE` | `/etc/wozniak/jobs.yaml` | Jobs file |
 | `WOZNIAK_LISTEN_ADDR` | `:8080` | HTTP address |
 | `WOZNIAK_AGENT_TOKEN` | required with `hosts` | Agent token, at least 32 characters |
+| `WOZNIAK_TELEGRAM_BOT_TOKEN` and `WOZNIAK_TELEGRAM_CHAT_ID` | unset | Enable Telegram alerts when both are set |
 | `WOZNIAK_AGENT_POLL_INTERVAL` | `15s` | How often the server polls every agent, `1s` to `10m` |
 
 The server does not start if a required variable is missing. Compose mounts
@@ -76,7 +77,7 @@ hosts:
 | `address` | yes | `host:port` of `jobrun agent` on that machine (FQDN or IP) |
 
 The section is optional. With machines listed, the server needs
-`WOZNIAK_AGENT_TOKEN`. Every poll is `GET /healthz` with a 3 s timeout. A
+`WOZNIAK_AGENT_TOKEN`. The server requests `GET /healthz` first and then `GET /metrics` within the same poll timeout. A
 machine changes state after two failed polls in a row:
 
 | State | Meaning |
@@ -120,6 +121,7 @@ token that lets it report runs; neither runs anything on it.
 | `WOZNIAK_TOKEN` | unset | Sender token |
 | `WOZNIAK_AGENT_TOKEN` | unset | Agent token; `jobrun agent` refuses to start without it |
 | `WOZNIAK_AGENT_LISTEN` | `127.0.0.1:9105` | Agent address |
+| `WOZNIAK_AGENT_DISKS` | unset | Comma-separated absolute paths for additional filesystems, up to 16 including `/` |
 | `WOZNIAK_START_BUDGET` | `10s` | Total time to deliver start, up to `1m` |
 | `WOZNIAK_FINISH_BUDGET` | `1m` | Total time to deliver finish, up to `10m` |
 | `WOZNIAK_RETRY_BACKOFF` | `500ms` | First base retry pause, up to `10m` |
@@ -174,7 +176,7 @@ platforms omit `resources`. No sampling failure changes the exit code.
 
 `jobrun agent` runs as
 [`wozniak-agent.service`](../deploy/systemd/wozniak-agent.service): a small
-HTTP server with one endpoint, `GET /healthz`
+HTTP server with two read endpoints, `GET /healthz` and `GET /metrics`
 ([`api/agent.yaml`](../api/agent.yaml)), that answers the hostname, jobrun
 version and start time. Every request needs the agent token. The agent
 accepts no commands and runs as a throwaway system user without
@@ -201,3 +203,38 @@ jobrun demo-failure -- examples/jobs/demo-failure
 
 `nightly-backup` has no command: it shows a job that never starts and turns
 `start_overdue` once `start_interval` plus `start_grace` pass.
+
+## Telegram alerts
+
+Set `WOZNIAK_TELEGRAM_BOT_TOKEN` and `WOZNIAK_TELEGRAM_CHAT_ID` in the
+server's `.env`. Start a conversation with the bot or add it to the target
+chat before enabling alerts. Recreate the server container after changing the
+environment. The wrapper and agent do not need either value.
+
+The server alerts on a failed job, a missing finish, or a missed start. A
+subsequent successful run sends a recovery message. Starting another run
+leaves the previous problem active until success or a different problem.
+The server stores transitions and queued alerts in PostgreSQL so ordinary
+restarts preserve them. When Telegram explicitly rate-limits a message, the
+server delays it by Telegram's retry interval. It does not repeat deliveries
+whose result is unknown (for example a connection loss after sending), to
+avoid duplicate messages. A server crash after a message is claimed can
+therefore lose that message. Delivery failures appear in the server logs.
+
+## Machine resource metrics
+
+The agent serves token-protected Prometheus text at `GET /metrics`.
+On Linux it reads system uptime, load averages and memory from `/proc`, and
+filesystem capacity from `statfs`. On other platforms it reports agent
+uptime only. The root filesystem is always included on Linux. Add other
+absolute paths with `WOZNIAK_AGENT_DISKS`, for example
+`WOZNIAK_AGENT_DISKS=/var/lib/postgresql,/mnt/data`. Use paths readable by the
+agent's systemd user. Restart the agent after changing its environment. Pass
+this variable again when rerunning `deploy/install.sh` with sender settings.
+
+The server polls metrics alongside health and keeps the machine online when
+an older agent lacks `/metrics` or when a metrics response is unusable.
+`GET /api/v1/hosts/{host}/metrics` returns the last scrape and hourly or daily
+averages. Raw samples are retained for 30 days and aggregates for 180 days.
+The dashboard shows available memory, free disk space and load history
+across the last 24 hours. An empty series has no measurements.

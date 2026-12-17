@@ -10,12 +10,14 @@ import (
 
 	"github.com/kewldan/Wozniak/internal/apigen"
 	"github.com/kewldan/Wozniak/internal/config"
+	"github.com/kewldan/Wozniak/internal/hostmetrics"
 	"github.com/kewldan/Wozniak/internal/store"
 )
 
 type Store interface {
 	ListHosts(ctx context.Context) ([]store.Host, error)
 	RecordHostCheck(ctx context.Context, arg store.RecordHostCheckParams) error
+	RecordHostSamples(ctx context.Context, host string, at time.Time, samples []hostmetrics.Sample) error
 }
 
 type ProbeFunc func(ctx context.Context, address string) Result
@@ -82,6 +84,11 @@ func (c *Checker) Check(ctx context.Context) error {
 		if err := c.store.RecordHostCheck(ctx, record(host.Name, next, obs)); err != nil {
 			problems = append(problems, fmt.Errorf("record check of host %s: %w", host.Name, err))
 			continue
+		}
+		if len(obs.result.Samples) > 0 {
+			if err := c.store.RecordHostSamples(ctx, host.Name, obs.at, obs.result.Samples); err != nil {
+				problems = append(problems, fmt.Errorf("record metrics of host %s: %w", host.Name, err))
+			}
 		}
 		c.status[host.Name] = next
 		if next.State != prev.State {
