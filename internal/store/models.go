@@ -124,8 +124,9 @@ type RunSamplesHourly struct {
 }
 
 type TelegramOutbox struct {
-	ID      int64     `json:"id"`
-	JobID   string    `json:"job_id"`
-	Status  string    `json:"status"`
-	ReadyAt time.Time `json:"ready_at"`
+	ID                int64      `json:"id"`
+	JobID             string     `json:"job_id"`
+	Status            string     `json:"status"`
+	ReadyAt           time.Time  `json:"ready_at"`
+	DispatchStartedAt *time.Time `json:"dispatch_started_at"`
 }

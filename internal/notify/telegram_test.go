@@ -40,7 +40,11 @@ func TestTelegramSend(t *testing.T) {
 			defer server.Close()
 			sender := NewTelegram("123:test", "-123")
 			sender.endpoint = server.URL + "/bot123:test/sendMessage"
-			retry, err := sender.send(t.Context(), store.Notification{JobID: "test-job", Status: monitor.Succeeded})
+			req, err := sender.request(t.Context(), store.Notification{JobID: "test-job", Status: monitor.Succeeded})
+			if err != nil {
+				t.Fatal(err)
+			}
+			retry, err := sender.send(req)
 			if retry != tc.retry || (err != nil) != tc.fails {
 				t.Fatalf("send returned %s, %v", retry, err)
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -132,18 +133,8 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 	}
 
 	if applied && s.notifications {
-		at := time.Now().UTC()
-		runs, err := queries.ListStateRunsForJob(ctx, in.JobID)
-		if err != nil {
-			return EventReceipt{}, fmt.Errorf("load job state for notification: %w", err)
-		}
-		recent := make([]monitor.Run, 0, len(runs))
-		for _, run := range runs {
-			recent = append(recent, run.Monitor())
-		}
-		status := JobStatus{Job: job, State: monitor.Evaluate(job.Monitor(), recent, at)}
-		if err := queries.ObserveNotifications(ctx, at, []JobStatus{status}); err != nil {
-			return EventReceipt{}, fmt.Errorf("record job notification: %w", err)
+		if err := observeEventNotification(ctx, tx, job); err != nil {
+			log.Printf("queue telegram notification for %s: %v", job.ID, err)
 		}
 	}
 
@@ -172,6 +163,32 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		ReceivedAt: receivedAt,
 		Duplicate:  !applied,
 	}, nil
+}
+
+// A PostgreSQL statement error aborts its transaction. Use a savepoint so
+// accepting the run and its event does not depend on the Telegram outbox.
+func observeEventNotification(ctx context.Context, tx pgx.Tx, job Job) error {
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = savepoint.Rollback(ctx) }()
+
+	at := time.Now().UTC()
+	q := New(savepoint)
+	runs, err := q.ListStateRunsForJob(ctx, job.ID)
+	if err != nil {
+		return err
+	}
+	recent := make([]monitor.Run, 0, len(runs))
+	for _, run := range runs {
+		recent = append(recent, run.Monitor())
+	}
+	status := JobStatus{Job: job, State: monitor.Evaluate(job.Monitor(), recent, at)}
+	if err := q.ObserveNotifications(ctx, at, []JobStatus{status}); err != nil {
+		return err
+	}
+	return savepoint.Commit(ctx)
 }
 
 func firstReceivedAt(row Run, eventType string, fallback time.Time) time.Time {
