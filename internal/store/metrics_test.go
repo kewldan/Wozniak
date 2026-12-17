@@ -2,12 +2,14 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kewldan/Wozniak/internal/config"
@@ -168,10 +170,7 @@ func TestRunMetricsStored(t *testing.T) {
 	check("day, real time", store.BucketDay)
 
 	for _, view := range []string{"run_samples_hourly", "run_samples_daily"} {
-		if _, err := pool.Exec(ctx, fmt.Sprintf(
-			"CALL refresh_continuous_aggregate('%s', NULL, NULL)", view)); err != nil {
-			t.Fatalf("refresh %s: %v", view, err)
-		}
+		refreshAggregate(t, pool, view)
 	}
 	check("hour, materialized", store.BucketHour)
 	check("day, materialized", store.BucketDay)
@@ -187,4 +186,24 @@ func dump(buckets []store.StatsBucket) string {
 		out += "} "
 	}
 	return out
+}
+
+func refreshAggregate(t *testing.T, pool *pgxpool.Pool, view string) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, err := pool.Exec(context.Background(),
+			fmt.Sprintf("CALL refresh_continuous_aggregate('%s', NULL, NULL)", view))
+		if err == nil {
+			return
+		}
+
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" || time.Now().After(deadline) {
+			t.Fatalf("refresh %s: %v", view, err)
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
 }
