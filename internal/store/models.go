@@ -42,6 +42,12 @@ type Job struct {
 	FinishGraceSeconds   int32      `json:"finish_grace_seconds"`
 }
 
+type JobNotificationState struct {
+	JobID      string    `json:"job_id"`
+	Problem    *string   `json:"problem"`
+	ObservedAt time.Time `json:"observed_at"`
+}
+
 type Run struct {
 	RunID              uuid.UUID  `json:"run_id"`
 	JobID              string     `json:"job_id"`
@@ -91,4 +97,11 @@ type RunSamplesHourly struct {
 	CpuPercentSum int64       `json:"cpu_percent_sum"`
 	Samples       int64       `json:"samples"`
 	MaxRssBytes   interface{} `json:"max_rss_bytes"`
+}
+
+type TelegramOutbox struct {
+	ID      int64     `json:"id"`
+	JobID   string    `json:"job_id"`
+	Status  string    `json:"status"`
+	ReadyAt time.Time `json:"ready_at"`
 }

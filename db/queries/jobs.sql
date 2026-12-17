@@ -26,3 +26,6 @@ SELECT * FROM jobs WHERE removed_at IS NULL ORDER BY id;
 
 -- name: GetJob :one
 SELECT * FROM jobs WHERE id = $1 AND removed_at IS NULL;
+
+-- name: GetJobForNotification :one
+SELECT * FROM jobs WHERE id = $1 AND removed_at IS NULL FOR NO KEY UPDATE;

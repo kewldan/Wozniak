@@ -15,6 +15,7 @@ Secrets stay out of Git: `.env`, `config/jobs.yaml` and
 | `WOZNIAK_JOBS_FILE` | `/etc/wozniak/jobs.yaml` | Jobs file |
 | `WOZNIAK_LISTEN_ADDR` | `:8080` | HTTP address |
 | `WOZNIAK_AGENT_TOKEN` | required with `hosts` | Agent token, at least 32 characters |
+| `WOZNIAK_TELEGRAM_BOT_TOKEN` and `WOZNIAK_TELEGRAM_CHAT_ID` | unset | Enable Telegram alerts when both are set |
 | `WOZNIAK_AGENT_POLL_INTERVAL` | `15s` | How often the server polls every agent, `1s` to `10m` |
 
 The server does not start if a required variable is missing. Compose mounts
@@ -201,3 +202,20 @@ jobrun demo-failure -- examples/jobs/demo-failure
 
 `nightly-backup` has no command: it shows a job that never starts and turns
 `start_overdue` once `start_interval` plus `start_grace` pass.
+
+## Telegram alerts
+
+Set `WOZNIAK_TELEGRAM_BOT_TOKEN` and `WOZNIAK_TELEGRAM_CHAT_ID` in the
+server's `.env`. Start a conversation with the bot or add it to the target
+chat before enabling alerts. Recreate the server container after changing the
+environment. The wrapper and agent do not need either value.
+
+The server alerts on a failed job, a missing finish, or a missed start. A
+subsequent successful run sends a recovery message. Starting another run
+leaves the previous problem active until success or a different problem.
+The server stores transitions and queued alerts in PostgreSQL so ordinary
+restarts preserve them. When Telegram explicitly rate-limits a message, the
+server delays it by Telegram's retry interval. It does not repeat deliveries
+whose result is unknown (for example a connection loss after sending), to
+avoid duplicate messages. A server crash after a message is claimed can
+therefore lose that message. Delivery failures appear in the server logs.

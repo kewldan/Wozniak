@@ -5,18 +5,21 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	envDatabaseURL = "WOZNIAK_DATABASE_URL"
-	envToken       = "WOZNIAK_TOKEN"
-	envListenAddr  = "WOZNIAK_LISTEN_ADDR"
-	envJobsFile    = "WOZNIAK_JOBS_FILE"
-	envAgentToken  = "WOZNIAK_AGENT_TOKEN"
-	envAgentPoll   = "WOZNIAK_AGENT_POLL_INTERVAL"
+	envDatabaseURL   = "WOZNIAK_DATABASE_URL"
+	envToken         = "WOZNIAK_TOKEN"
+	envListenAddr    = "WOZNIAK_LISTEN_ADDR"
+	envJobsFile      = "WOZNIAK_JOBS_FILE"
+	envAgentToken    = "WOZNIAK_AGENT_TOKEN"
+	envTelegramToken = "WOZNIAK_TELEGRAM_BOT_TOKEN"
+	envTelegramChat  = "WOZNIAK_TELEGRAM_CHAT_ID"
+	envAgentPoll     = "WOZNIAK_AGENT_POLL_INTERVAL"
 )
 
 const (
@@ -29,13 +32,17 @@ const (
 )
 
 type Config struct {
-	DatabaseURL string
-	Token       string
-	ListenAddr  string
-	JobsFile    string
-	AgentToken  string
-	AgentPoll   time.Duration
+	DatabaseURL   string
+	Token         string
+	ListenAddr    string
+	JobsFile      string
+	AgentToken    string
+	AgentPoll     time.Duration
+	TelegramToken string
+	TelegramChat  string
 }
+
+var telegramTokenPattern = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
 
 func LoadConfig() (Config, error) {
 	var problems []error
@@ -74,6 +81,15 @@ func LoadConfig() (Config, error) {
 		problems = append(problems, err)
 	}
 
+	telegramToken := strings.TrimSpace(os.Getenv(envTelegramToken))
+	telegramChat := strings.TrimSpace(os.Getenv(envTelegramChat))
+	if (telegramToken == "") != (telegramChat == "") {
+		problems = append(problems, fmt.Errorf("set both %s and %s", envTelegramToken, envTelegramChat))
+	}
+	if telegramToken != "" && !telegramTokenPattern.MatchString(telegramToken) {
+		problems = append(problems, fmt.Errorf("%s is not a valid bot token", envTelegramToken))
+	}
+
 	if len(problems) > 0 {
 		return Config{}, fmt.Errorf("invalid configuration: %w", errors.Join(problems...))
 	}
@@ -84,12 +100,14 @@ func LoadConfig() (Config, error) {
 	}
 
 	return Config{
-		DatabaseURL: databaseURL,
-		Token:       token,
-		ListenAddr:  listenAddr,
-		JobsFile:    jobsFile,
-		AgentToken:  agentToken,
-		AgentPoll:   agentPoll,
+		DatabaseURL:   databaseURL,
+		Token:         token,
+		ListenAddr:    listenAddr,
+		JobsFile:      jobsFile,
+		AgentToken:    agentToken,
+		AgentPoll:     agentPoll,
+		TelegramToken: telegramToken,
+		TelegramChat:  telegramChat,
 	}, nil
 }
 

@@ -39,11 +39,16 @@ type EventReceipt struct {
 }
 
 type EventService struct {
-	pool *pgxpool.Pool
+	pool          *pgxpool.Pool
+	notifications bool
 }
 
 func NewEventService(pool *pgxpool.Pool) *EventService {
 	return &EventService{pool: pool}
+}
+
+func (s *EventService) WithNotifications() *EventService {
+	return &EventService{pool: s.pool, notifications: true}
 }
 
 func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventReceipt, error) {
@@ -59,7 +64,12 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 
 	queries := New(tx)
 
-	job, err := queries.GetJob(ctx, in.JobID)
+	getJob := queries.GetJob
+	if s.notifications {
+		// Serialize observations of fast successive runs for the same job.
+		getJob = queries.GetJobForNotification
+	}
+	job, err := getJob(ctx, in.JobID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return EventReceipt{}, ErrJobNotFound
@@ -118,6 +128,22 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 			if err := saveResources(ctx, queries, row, in.Resources); err != nil {
 				return EventReceipt{}, fmt.Errorf("save resources of run %s: %w", in.RunID, err)
 			}
+		}
+	}
+
+	if applied && s.notifications {
+		at := time.Now().UTC()
+		runs, err := queries.ListStateRunsForJob(ctx, in.JobID)
+		if err != nil {
+			return EventReceipt{}, fmt.Errorf("load job state for notification: %w", err)
+		}
+		recent := make([]monitor.Run, 0, len(runs))
+		for _, run := range runs {
+			recent = append(recent, run.Monitor())
+		}
+		status := JobStatus{Job: job, State: monitor.Evaluate(job.Monitor(), recent, at)}
+		if err := queries.ObserveNotifications(ctx, at, []JobStatus{status}); err != nil {
+			return EventReceipt{}, fmt.Errorf("record job notification: %w", err)
 		}
 	}
 
