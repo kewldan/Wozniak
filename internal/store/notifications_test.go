@@ -148,3 +148,34 @@ func TestNotificationQueueFailureDoesNotRollBackRun(t *testing.T) {
 		t.Fatalf("stored events = %d, %v; want 2", events, err)
 	}
 }
+
+func TestPruneNotificationsKeepsPendingAndRecentAttempts(t *testing.T) {
+	ctx := t.Context()
+	pool := startServer(t, testDatabase(t), []config.JobSpec{{ID: "test-job", Name: "Test", StartInterval: time.Hour, MaxDuration: time.Minute}})
+	defer pool.Close()
+
+	// Both attempted rows are excluded from dispatch. The older one expires;
+	// an even older pending message still needs a delivery attempt.
+	if _, err := pool.Exec(ctx, `
+INSERT INTO telegram_outbox (job_id, status, ready_at, dispatch_started_at)
+VALUES ('test-job', 'failed', now() - INTERVAL '10 days', now() - INTERVAL '8 days'),
+       ('test-job', 'failed', now() - INTERVAL '10 days', now() - INTERVAL '6 days'),
+       ('test-job', 'failed', now() - INTERVAL '10 days', NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	q := store.New(pool)
+	if err := q.PruneNotifications(ctx, time.Now().Add(-7*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var pending, recent, expired int
+	if err := pool.QueryRow(ctx, `
+SELECT count(*) FILTER (WHERE dispatch_started_at IS NULL),
+       count(*) FILTER (WHERE dispatch_started_at >= now() - INTERVAL '7 days'),
+       count(*) FILTER (WHERE dispatch_started_at < now() - INTERVAL '7 days')
+FROM telegram_outbox`).Scan(&pending, &recent, &expired); err != nil {
+		t.Fatal(err)
+	}
+	if pending != 1 || recent != 1 || expired != 0 {
+		t.Fatalf("pending = %d, recent = %d, expired = %d; want 1, 1, 0", pending, recent, expired)
+	}
+}

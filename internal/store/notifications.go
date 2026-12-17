@@ -77,3 +77,10 @@ UPDATE telegram_outbox SET ready_at = now() + $2 * INTERVAL '1 second', dispatch
 WHERE id = $1 AND dispatch_started_at IS NOT NULL`, id, delay.Seconds())
 	return err
 }
+
+// PruneNotifications removes old attempts, leaving unsent and rate-limited
+// notifications alone because they have no dispatch timestamp.
+func (q *Queries) PruneNotifications(ctx context.Context, before time.Time) error {
+	_, err := q.db.Exec(ctx, `DELETE FROM telegram_outbox WHERE dispatch_started_at < $1`, before)
+	return err
+}

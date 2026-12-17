@@ -220,8 +220,11 @@ the start of the attempt in PostgreSQL. If it stops before that record is
 written, the next worker can deliver the alert. Once the attempt is marked,
 the server cannot distinguish a crash before the network call from a loss
 of the Telegram response. It keeps unconfirmed attempts in the outbox for
-diagnosis and does not resend them, to avoid duplicate messages. A confirmed
-Telegram rate limit returns the message to the queue for a later attempt.
+seven days and does not resend them, to avoid duplicate messages. The worker
+prunes expired attempts at startup and once an hour. It logs definitive
+rejections such as HTTP 401 or 403 and removes those entries immediately.
+A confirmed Telegram rate limit returns the message to the queue for a
+later attempt.
 An error while queuing an alert does not discard the accepted job event.
 Delivery failures appear in the server logs.
 

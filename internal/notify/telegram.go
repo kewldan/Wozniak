@@ -17,11 +17,14 @@ import (
 	"github.com/kewldan/Wozniak/internal/store"
 )
 
+const notificationRetention = 7 * 24 * time.Hour
+
 type Queue interface {
 	PeekNotification(context.Context) (store.Notification, error)
 	BeginNotification(context.Context, int64) (bool, error)
 	FinishNotification(context.Context, int64) error
 	RetryNotification(context.Context, int64, time.Duration) error
+	PruneNotifications(context.Context, time.Time) error
 }
 
 type Telegram struct {
@@ -43,16 +46,36 @@ func NewTelegram(token, chatID string) *Telegram {
 func (t *Telegram) Run(ctx context.Context, queue Queue) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	cleanup := time.NewTicker(time.Hour)
+	defer cleanup.Stop()
+	pruneNotifications(ctx, queue, time.Now())
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case now := <-cleanup.C:
+			pruneNotifications(ctx, queue, now)
 		case <-tick.C:
 			if err := t.deliver(ctx, queue); err != nil && ctx.Err() == nil {
 				log.Printf("telegram notification: %v", err)
 			}
 		}
 	}
+}
+
+func pruneNotifications(ctx context.Context, queue Queue, now time.Time) {
+	if err := queue.PruneNotifications(ctx, now.Add(-notificationRetention)); err != nil && ctx.Err() == nil {
+		log.Printf("prune telegram outbox: %v", err)
+	}
+}
+
+type telegramRejection struct {
+	status int
+}
+
+func (e telegramRejection) Error() string {
+	return fmt.Sprintf("request rejected (HTTP %d)", e.status)
 }
 
 func (t *Telegram) deliver(ctx context.Context, queue Queue) error {
@@ -76,6 +99,10 @@ func (t *Telegram) deliver(ctx context.Context, queue Queue) error {
 		return queue.RetryNotification(ctx, n.ID, retryAfter)
 	}
 	if sendErr != nil {
+		var rejected telegramRejection
+		if errors.As(sendErr, &rejected) {
+			sendErr = errors.Join(sendErr, queue.FinishNotification(ctx, n.ID))
+		}
 		return fmt.Errorf("job %s (%s): %w", n.JobID, n.Status, sendErr)
 	}
 	return queue.FinishNotification(ctx, n.ID)
@@ -106,6 +133,12 @@ func (t *Telegram) send(req *http.Request) (time.Duration, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	// A definitive client error means Telegram did not send the message.
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 &&
+		resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
+		return 0, telegramRejection{status: resp.StatusCode}
+	}
+
 	var result struct {
 		OK         bool `json:"ok"`
 		Parameters struct {
@@ -119,7 +152,7 @@ func (t *Telegram) send(req *http.Request) (time.Duration, error) {
 		return time.Duration(max(1, min(86400, result.Parameters.RetryAfter))) * time.Second, nil
 	}
 	if resp.StatusCode != http.StatusOK || !result.OK {
-		return 0, fmt.Errorf("request rejected (HTTP %d)", resp.StatusCode)
+		return 0, fmt.Errorf("delivery unconfirmed (HTTP %d)", resp.StatusCode)
 	}
 	return 0, nil
 }

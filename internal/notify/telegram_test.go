@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/kewldan/Wozniak/internal/monitor"
 	"github.com/kewldan/Wozniak/internal/store"
@@ -47,6 +50,71 @@ func TestTelegramSend(t *testing.T) {
 			retry, err := sender.send(req)
 			if retry != tc.retry || (err != nil) != tc.fails {
 				t.Fatalf("send returned %s, %v", retry, err)
+			}
+		})
+	}
+}
+
+type notificationQueueStub struct {
+	storeNotification store.Notification
+	dispatched        bool
+	finished          bool
+	retry             time.Duration
+}
+
+func (q *notificationQueueStub) PeekNotification(context.Context) (store.Notification, error) {
+	if q.dispatched || q.finished {
+		return store.Notification{}, pgx.ErrNoRows
+	}
+	return q.storeNotification, nil
+}
+
+func (q *notificationQueueStub) BeginNotification(context.Context, int64) (bool, error) {
+	q.dispatched = true
+	return true, nil
+}
+
+func (q *notificationQueueStub) FinishNotification(context.Context, int64) error {
+	q.finished = true
+	return nil
+}
+
+func (q *notificationQueueStub) RetryNotification(_ context.Context, _ int64, delay time.Duration) error {
+	q.retry = delay
+	q.dispatched = false
+	return nil
+}
+
+func (q *notificationQueueStub) PruneNotifications(context.Context, time.Time) error { return nil }
+
+func TestTelegramDeliveryFinalization(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		code     int
+		reply    string
+		finished bool
+		retry    time.Duration
+	}{
+		{"unauthorized", http.StatusUnauthorized, `{"ok":false}`, true, 0},
+		{"forbidden", http.StatusForbidden, `{"ok":false}`, true, 0},
+		{"unconfirmed", http.StatusBadGateway, `{"ok":false}`, false, 0},
+		{"rate limit", http.StatusTooManyRequests, `{"ok":false,"parameters":{"retry_after":3}}`, false, 3 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.code)
+				_, _ = fmt.Fprint(w, tc.reply)
+			}))
+			defer server.Close()
+			q := &notificationQueueStub{storeNotification: store.Notification{
+				ID: 1, JobID: "test-job", Status: monitor.Failed,
+			}}
+			sender := NewTelegram("123:test", "-123")
+			sender.endpoint = server.URL
+			err := sender.deliver(t.Context(), q)
+			if (err != nil) != (tc.retry == 0) || q.finished != tc.finished ||
+				q.retry != tc.retry || q.dispatched != (tc.retry == 0) {
+				t.Fatalf("delivery error = %v, queue = %+v", err, q)
 			}
 		})
 	}

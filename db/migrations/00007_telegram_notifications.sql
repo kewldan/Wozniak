@@ -13,6 +13,10 @@ CREATE TABLE telegram_outbox (
   dispatch_started_at timestamptz
 );
 
+CREATE INDEX telegram_outbox_dispatched_idx
+  ON telegram_outbox (dispatch_started_at)
+  WHERE dispatch_started_at IS NOT NULL;
+
 -- +goose Down
 DROP TABLE telegram_outbox;
 DROP TABLE job_notification_state;
