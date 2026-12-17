@@ -331,6 +331,10 @@ cp .env.example .env
 ```
 
 ```bash
+cp config/jobs.example.yaml config/jobs.yaml
+```
+
+```bash
 docker compose up -d --build
 ```
 
