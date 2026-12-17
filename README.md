@@ -26,10 +26,16 @@ A web panel shows the current state of every job.
 | Component | Path | Stack |
 |-----------|------|-------|
 | Wrapper   | `cmd/jobrun` | Go, standard library |
+| Agent     | `cmd/jobrun` (`jobrun agent`), `internal/hostcheck` | Go, standard library |
 | Server    | `cmd/server`, `internal/` | Go, `net/http`, pgx, sqlc, goose |
 | Database  | `db/` | PostgreSQL + TimescaleDB |
 | Web panel | `web/` | Next.js, Tailwind CSS v4, shadcn/ui (Base UI), SWR |
 | Proxy     | `deploy/nginx` | nginx |
+
+Run events are pushed: `jobrun` sends `start` and `finish` to the server.
+Machine health is pulled: the server polls `jobrun agent` on every machine
+from the `hosts` list every 15 s and shows each machine as online, agent
+down or unreachable. See [push and pull](api/README.md#push-and-pull).
 
 ## Repository layout
 
@@ -53,6 +59,9 @@ and Linux, and describes the branch, commit and pull request workflow.
 
 - `main` is protected: changes land only through pull requests with green CI.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
+
+Interactive API reference: <https://wozniak.m3105.ru/api/docs>
+(the raw contract is served by the server at `/api/openapi.yaml`).
 
 ## Jobrun event delivery
 

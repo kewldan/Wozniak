@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -14,12 +15,17 @@ const (
 	envToken       = "WOZNIAK_TOKEN"
 	envListenAddr  = "WOZNIAK_LISTEN_ADDR"
 	envJobsFile    = "WOZNIAK_JOBS_FILE"
+	envAgentToken  = "WOZNIAK_AGENT_TOKEN"
+	envAgentPoll   = "WOZNIAK_AGENT_POLL_INTERVAL"
 )
 
 const (
 	defaultListenAddr = ":8080"
 	defaultJobsFile   = "/etc/wozniak/jobs.yaml"
 	minTokenLength    = 32
+	defaultAgentPoll  = 15 * time.Second
+	minAgentPoll      = time.Second
+	maxAgentPoll      = 10 * time.Minute
 )
 
 type Config struct {
@@ -27,6 +33,8 @@ type Config struct {
 	Token       string
 	ListenAddr  string
 	JobsFile    string
+	AgentToken  string
+	AgentPoll   time.Duration
 }
 
 func LoadConfig() (Config, error) {
@@ -53,6 +61,19 @@ func LoadConfig() (Config, error) {
 		problems = append(problems, err)
 	}
 
+	agentToken := os.Getenv(envAgentToken)
+	if agentToken != "" && len(agentToken) < minTokenLength {
+		problems = append(problems, fmt.Errorf(
+			"%s must be at least %d characters, got %d",
+			envAgentToken, minTokenLength, len(agentToken),
+		))
+	}
+
+	agentPoll, err := loadAgentPoll()
+	if err != nil {
+		problems = append(problems, err)
+	}
+
 	if len(problems) > 0 {
 		return Config{}, fmt.Errorf("invalid configuration: %w", errors.Join(problems...))
 	}
@@ -67,7 +88,23 @@ func LoadConfig() (Config, error) {
 		Token:       token,
 		ListenAddr:  listenAddr,
 		JobsFile:    jobsFile,
+		AgentToken:  agentToken,
+		AgentPoll:   agentPoll,
 	}, nil
+}
+
+func loadAgentPoll() (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(envAgentPoll))
+	if raw == "" {
+		return defaultAgentPoll, nil
+	}
+
+	value, err := time.ParseDuration(raw)
+	if err != nil || value < minAgentPoll || value > maxAgentPoll {
+		return 0, fmt.Errorf("%s must be a duration from %s to %s, got %q", envAgentPoll, minAgentPoll, maxAgentPoll, raw)
+	}
+
+	return value, nil
 }
 
 func loadListenAddr() (string, error) {

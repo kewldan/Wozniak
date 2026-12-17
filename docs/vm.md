@@ -39,6 +39,7 @@ POSTGRES_USER=wozniak
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
 POSTGRES_DB=wozniak
 WOZNIAK_TOKEN=$(openssl rand -hex 32)
+WOZNIAK_AGENT_TOKEN=$(openssl rand -hex 32)
 NEXT_PUBLIC_API_MODE=real
 WOZNIAK_DOMAIN=wozniak.m3105.ru
 EOF
@@ -98,8 +99,14 @@ The demo jobs run on the stand host itself: systemd timers start them through
 cd /root/wozniak
 sudo WOZNIAK_URL=https://wozniak.m3105.ru \
   WOZNIAK_TOKEN="$(sed -n 's/^WOZNIAK_TOKEN=//p' .env)" \
+  WOZNIAK_AGENT_TOKEN="$(sed -n 's/^WOZNIAK_AGENT_TOKEN=//p' .env)" \
+  WOZNIAK_AGENT_LISTEN="$(ip -4 -o addr show docker0 | awk '{split($4, a, "/"); print a[1]}'):9105" \
   deploy/install.sh
 ```
+
+The agent listens on the `docker0` address, where the server container
+reaches the host as `host.docker.internal`; the `hosts` entry in
+`config/jobs.yaml` names this machine by its `hostname`.
 
 [`deploy/install.sh`](../deploy/install.sh) is safe to rerun; it never
 disables timers enabled before. It:
@@ -115,6 +122,10 @@ disables timers enabled before. It:
    [`jobrun@.timer`](../deploy/systemd/jobrun@.timer) and enables
    `jobrun@<id>.timer` for every demo job. Pass job IDs to enable only those:
    `deploy/install.sh demo-success`.
+5. Installs [`wozniak-agent.service`](../deploy/systemd/wozniak-agent.service)
+   and, when `/etc/wozniak/jobrun.env` has `WOZNIAK_AGENT_TOKEN`, enables and
+   restarts it. `jobrun` is built with `git describe` as its version, shown
+   in the panel.
 
 The timer fires every 5 minutes on the clock (`*:00`, `*:05`, …), matching
 `start_interval: 5m` in the jobs file. `flock --nonblock` on

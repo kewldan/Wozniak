@@ -2,17 +2,21 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kewldan/Wozniak/internal/config"
 	"github.com/kewldan/Wozniak/internal/store"
 )
+
+const lockNotAvailable = "55P03"
 
 func record(
 	t *testing.T, pool *pgxpool.Pool, in store.EventInput,
@@ -85,7 +89,7 @@ func TestRunMetricsStored(t *testing.T) {
 		if !near(s.CpuPercent, want) {
 			t.Errorf("sample %d cpu = %.2f, want %.2f", i, s.CpuPercent, want)
 		}
-		wantAt := started.ReceivedAt.Add(time.Duration(s.OffsetMs) * time.Millisecond)
+		wantAt := started.ReceivedAt.Add(time.Duration(s.OffsetMs) * time.Millisecond).Truncate(time.Microsecond)
 		if !s.At.Equal(wantAt) {
 			t.Errorf("sample %d at = %s, want %s", i, s.At, wantAt)
 		}
@@ -100,7 +104,7 @@ func TestRunMetricsStored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run metrics: %v", err)
 	}
-	wantAt := finished.ReceivedAt.Add(-19 * time.Second)
+	wantAt := finished.ReceivedAt.Add(-19 * time.Second).Truncate(time.Microsecond)
 	if len(m.Samples) != 1 || !m.Samples[0].At.Equal(wantAt) {
 		t.Errorf("finish-only sample = %+v, want at %s", m.Samples, wantAt)
 	}
@@ -168,13 +172,25 @@ func TestRunMetricsStored(t *testing.T) {
 	check("day, real time", store.BucketDay)
 
 	for _, view := range []string{"run_samples_hourly", "run_samples_daily"} {
-		if _, err := pool.Exec(ctx, fmt.Sprintf(
-			"CALL refresh_continuous_aggregate('%s', NULL, NULL)", view)); err != nil {
-			t.Fatalf("refresh %s: %v", view, err)
-		}
+		refreshAggregate(t, pool, view)
 	}
 	check("hour, materialized", store.BucketHour)
 	check("day, materialized", store.BucketDay)
+}
+
+func refreshAggregate(t *testing.T, pool *pgxpool.Pool, view string) {
+	t.Helper()
+	query := fmt.Sprintf("CALL refresh_continuous_aggregate('%s', NULL, NULL)", view)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		_, err := pool.Exec(context.Background(), query)
+		if err == nil {
+			return
+		}
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != lockNotAvailable || time.Now().After(deadline) {
+			t.Fatalf("refresh %s: %v", view, err)
+		}
+	}
 }
 
 func dump(buckets []store.StatsBucket) string {

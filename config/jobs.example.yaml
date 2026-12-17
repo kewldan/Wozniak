@@ -25,3 +25,7 @@ jobs:
     max_duration: 30m
     start_grace: 10m
     finish_grace: 5m
+
+hosts:
+  - name: m3105
+    address: host.docker.internal:9105

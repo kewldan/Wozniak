@@ -19,6 +19,18 @@ type Event struct {
 	Payload    []byte    `json:"payload"`
 }
 
+type Host struct {
+	Name           string     `json:"name"`
+	State          string     `json:"state"`
+	StateSince     time.Time  `json:"state_since"`
+	LastCheckedAt  *time.Time `json:"last_checked_at"`
+	LastSeenAt     *time.Time `json:"last_seen_at"`
+	AgentVersion   *string    `json:"agent_version"`
+	AgentStartedAt *time.Time `json:"agent_started_at"`
+	LastError      *string    `json:"last_error"`
+	RemovedAt      *time.Time `json:"removed_at"`
+}
+
 type Job struct {
 	ID                   string     `json:"id"`
 	Name                 string     `json:"name"`

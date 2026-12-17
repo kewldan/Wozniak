@@ -36,6 +36,7 @@ type JobSpec struct {
 type jobsFile struct {
 	Defaults jobDefaults `yaml:"defaults"`
 	Jobs     []jobEntry  `yaml:"jobs"`
+	Hosts    []hostEntry `yaml:"hosts"`
 }
 
 type jobDefaults struct {
@@ -71,16 +72,24 @@ func LoadJobsFile(path string) ([]JobSpec, error) {
 	return specs, nil
 }
 
-func ParseJobs(data []byte) ([]JobSpec, error) {
+func decodeFile(data []byte) (jobsFile, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 
 	var file jobsFile
 	if err := decoder.Decode(&file); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, errors.New("jobs list is empty")
+			return jobsFile{}, nil
 		}
-		return nil, fmt.Errorf("parse yaml: %w", err)
+		return jobsFile{}, fmt.Errorf("parse yaml: %w", err)
+	}
+	return file, nil
+}
+
+func ParseJobs(data []byte) ([]JobSpec, error) {
+	file, err := decodeFile(data)
+	if err != nil {
+		return nil, err
 	}
 
 	if len(file.Jobs) == 0 {

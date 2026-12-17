@@ -40,6 +40,8 @@ info:
     name: Proprietary
     identifier: LicenseRef-Proprietary
 servers:
+  - url: /
+    description: The server that hosts this page
   - url: http://localhost:8080
     description: Local Docker Compose stack behind nginx
 tags:
