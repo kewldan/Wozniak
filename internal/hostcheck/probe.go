@@ -70,15 +70,25 @@ func (p *Prober) Probe(ctx context.Context, address string) Result {
 		return Result{State: apigen.AgentDown, Error: fmt.Sprintf("agent answered HTTP %d", resp.StatusCode)}
 	}
 
-	var health agentapi.AgentHealth
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(&health); err != nil || health.StartedAt.IsZero() {
+	var answer struct {
+		Host      *string   `json:"host"`
+		Version   *string   `json:"version"`
+		StartedAt time.Time `json:"started_at"`
+		AgentTime time.Time `json:"agent_time"`
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(&answer)
+	if err != nil || answer.Host == nil || answer.Version == nil || answer.StartedAt.IsZero() || answer.AgentTime.IsZero() {
 		if ctx.Err() != nil {
 			return classify(ctx.Err(), p.timeout)
 		}
 		return Result{State: apigen.AgentDown, Error: "agent sent an invalid answer"}
 	}
-	health.Version = truncate(health.Version, maxVersionLength)
-	return Result{State: apigen.Online, Health: health}
+	return Result{State: apigen.Online, Health: agentapi.AgentHealth{
+		Host:      *answer.Host,
+		Version:   truncate(*answer.Version, maxVersionLength),
+		StartedAt: answer.StartedAt,
+		AgentTime: answer.AgentTime,
+	}}
 }
 
 func classify(err error, timeout time.Duration) Result {

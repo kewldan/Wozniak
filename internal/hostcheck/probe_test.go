@@ -2,6 +2,7 @@ package hostcheck
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -72,6 +73,29 @@ func TestProbe(t *testing.T) {
 			if got.Health.Host != "m3105" || len(got.Health.Version) != maxVersionLength ||
 				!got.Health.StartedAt.Equal(time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)) {
 				t.Fatalf("health = %+v, want the agent answer with the version cut to %d", got.Health, maxVersionLength)
+			}
+		})
+	}
+
+	for _, missing := range []string{"host", "version", "started_at", "agent_time"} {
+		t.Run("missing "+missing, func(t *testing.T) {
+			answer := map[string]string{
+				"host":       "m3105",
+				"version":    "dev",
+				"started_at": "2026-12-10T09:00:00Z",
+				"agent_time": "2026-12-10T12:00:00Z",
+			}
+			delete(answer, missing)
+			body, err := json.Marshal(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			address := agentServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(body)
+			})
+			got := NewProber(testToken, 200*time.Millisecond).Probe(context.Background(), address)
+			if got.State != apigen.AgentDown || got.Error != "agent sent an invalid answer" {
+				t.Fatalf("Probe() = %s %q, want agent_down with invalid answer", got.State, got.Error)
 			}
 		})
 	}
