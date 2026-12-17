@@ -287,3 +287,133 @@ func TestGetRunDetails(t *testing.T) {
 		t.Errorf("bad uuid status = %d, want 404", rec.Code)
 	}
 }
+
+func TestListJobsLastRunHost(t *testing.T) {
+	startedAt := time.Date(2026, 11, 20, 10, 3, 0, 0, time.UTC)
+	finishedAt := startedAt.Add(41 * time.Second)
+	startHost := "vm-01"
+	finishHost := "vm-02"
+	job := testJob()
+
+	panel := &fakePanel{views: []store.JobView{{
+		Status: store.JobStatus{
+			Job:   job,
+			State: monitor.JobState{State: monitor.Succeeded, Since: finishedAt, NextStartDueAt: finishedAt.Add(time.Minute)},
+		},
+		LastRun: &store.Run{
+			RunID:              uuid.MustParse("019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61"),
+			JobID:              job.ID,
+			FirstSeenAt:        startedAt,
+			StartReceivedAt:    &startedAt,
+			StartOccurredAt:    &startedAt,
+			StartHost:          &startHost,
+			FinishReceivedAt:   &finishedAt,
+			FinishOccurredAt:   &finishedAt,
+			FinishHost:         &finishHost,
+			ExitCode:           ptr(int16(0)),
+			ReportedDurationMs: ptr(int64(41000)),
+		},
+	}}}
+
+	rec := servePanel(t, panel, "/api/v1/jobs")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	var list apigen.JobList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	run := list.Items[0].LastRun
+	if run == nil {
+		t.Fatal("last_run = nil")
+	}
+	if run.Host == nil || *run.Host != startHost {
+		t.Errorf("host = %v, want %q", run.Host, startHost)
+	}
+	if run.StartHost == nil || *run.StartHost != startHost {
+		t.Errorf("start_host = %v, want %q", run.StartHost, startHost)
+	}
+	if run.FinishHost == nil || *run.FinishHost != finishHost {
+		t.Errorf("finish_host = %v, want %q", run.FinishHost, finishHost)
+	}
+}
+
+func TestRunHostWithoutStart(t *testing.T) {
+	finishedAt := time.Date(2026, 11, 20, 10, 8, 0, 0, time.UTC)
+	finishHost := "vm-02"
+	job := testJob()
+
+	run := store.Run{
+		RunID:              uuid.MustParse("019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61"),
+		JobID:              job.ID,
+		FirstSeenAt:        finishedAt,
+		FinishReceivedAt:   &finishedAt,
+		FinishOccurredAt:   &finishedAt,
+		FinishHost:         &finishHost,
+		ExitCode:           ptr(int16(0)),
+		ReportedDurationMs: ptr(int64(1000)),
+	}
+
+	rec := servePanel(t, &fakePanel{run: run, job: job}, "/api/v1/runs/019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	var detail apigen.RunDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if detail.Host == nil || *detail.Host != finishHost {
+		t.Errorf("host = %v, want the finish host %q", detail.Host, finishHost)
+	}
+	if detail.StartHost != nil {
+		t.Errorf("start_host = %v, want null", detail.StartHost)
+	}
+	if detail.FinishHost == nil || *detail.FinishHost != finishHost {
+		t.Errorf("finish_host = %v, want %q", detail.FinishHost, finishHost)
+	}
+	if detail.Start != nil {
+		t.Error("start must be null without a start event")
+	}
+}
+
+func TestListRunsHost(t *testing.T) {
+	startedAt := time.Date(2026, 11, 20, 10, 3, 0, 0, time.UTC)
+	startHost := "vm-01"
+
+	panel := &fakePanel{job: testJob(), runs: []store.Run{
+		{
+			RunID:           uuid.MustParse("019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61"),
+			JobID:           "nightly-backup",
+			FirstSeenAt:     startedAt,
+			StartReceivedAt: &startedAt,
+			StartOccurredAt: &startedAt,
+			StartHost:       &startHost,
+		},
+		{
+			RunID:       uuid.MustParse("019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e62"),
+			JobID:       "nightly-backup",
+			FirstSeenAt: startedAt.Add(-time.Minute),
+		},
+	}}
+
+	rec := servePanel(t, panel, "/api/v1/jobs/nightly-backup/runs?limit=10")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	var page apigen.RunPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(page.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(page.Items))
+	}
+	if page.Items[0].Host == nil || *page.Items[0].Host != startHost {
+		t.Errorf("items[0].host = %v, want %q", page.Items[0].Host, startHost)
+	}
+	if page.Items[1].Host != nil {
+		t.Errorf("items[1].host = %v, want null", page.Items[1].Host)
+	}
+}
