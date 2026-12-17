@@ -374,10 +374,15 @@ export interface components {
         JobSettings: {
             /** @description Expected maximum interval between run starts. */
             start_interval_seconds: number;
-            /** @description Allowed run duration before the finish is overdue. */
+            /** @description Expected run duration. */
             max_duration_seconds: number;
             /** @description Extra margin before a missing start is reported. */
             start_grace_seconds: number;
+            /**
+             * @description Extra margin after `max_duration_seconds` before a missing finish
+             *     is reported and a received finish counts as late.
+             */
+            finish_grace_seconds: number;
         };
         Job: {
             id: components["schemas"]["JobId"];
@@ -431,7 +436,8 @@ export interface components {
             /**
              * Format: date-time
              * @description Server time by which the finish is expected (`started_at` plus
-             *     `max_duration_seconds`); `null` when there is no start.
+             *     `max_duration_seconds` plus `finish_grace_seconds`); `null` when
+             *     there is no start.
              */
             finish_due_at: string | null;
             /**
@@ -911,7 +917,8 @@ export interface operations {
                      *           "settings": {
                      *             "start_interval_seconds": 86400,
                      *             "max_duration_seconds": 1800,
-                     *             "start_grace_seconds": 600
+                     *             "start_grace_seconds": 600,
+                     *             "finish_grace_seconds": 0
                      *           },
                      *           "next_start_due_at": "2026-11-21T03:10:00.530Z",
                      *           "last_run": {
@@ -936,7 +943,8 @@ export interface operations {
                      *           "settings": {
                      *             "start_interval_seconds": 3600,
                      *             "max_duration_seconds": 300,
-                     *             "start_grace_seconds": 300
+                     *             "start_grace_seconds": 300,
+                     *             "finish_grace_seconds": 0
                      *           },
                      *           "next_start_due_at": "2026-11-20T11:15:00.000Z",
                      *           "last_run": {
@@ -988,7 +996,8 @@ export interface operations {
                      *       "settings": {
                      *         "start_interval_seconds": 86400,
                      *         "max_duration_seconds": 1800,
-                     *         "start_grace_seconds": 600
+                     *         "start_grace_seconds": 600,
+                     *         "finish_grace_seconds": 0
                      *       },
                      *       "next_start_due_at": "2026-11-21T03:10:00.530Z",
                      *       "last_run": {

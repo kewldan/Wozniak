@@ -177,6 +177,7 @@ func jobToAPI(view store.JobView, now time.Time) apigen.Job {
 			StartIntervalSeconds: int(job.StartIntervalSeconds),
 			MaxDurationSeconds:   int(job.MaxDurationSeconds),
 			StartGraceSeconds:    int(job.StartGraceSeconds),
+			FinishGraceSeconds:   int(job.FinishGraceSeconds),
 		},
 	}
 

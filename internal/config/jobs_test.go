@@ -53,6 +53,40 @@ func TestParseJobs(t *testing.T) {
 	if second.StartGrace != defaultStartGrace {
 		t.Errorf("jobs[1].StartGrace = %v, want %v", second.StartGrace, defaultStartGrace)
 	}
+	if second.FinishGrace != 0 {
+		t.Errorf("jobs[1].FinishGrace = %v, want 0", second.FinishGrace)
+	}
+}
+
+func TestParseJobsDefaults(t *testing.T) {
+	specs, err := ParseJobs([]byte(`
+defaults:
+  start_grace: 2m
+  finish_grace: 30s
+jobs:
+  - id: inherits
+    start_interval: 5m
+    max_duration: 1m
+  - id: overrides
+    start_interval: 5m
+    max_duration: 1m
+    start_grace: 0s
+    finish_grace: 5m
+`))
+	if err != nil {
+		t.Fatalf("ParseJobs() error = %v", err)
+	}
+
+	want := [][2]time.Duration{
+		{2 * time.Minute, 30 * time.Second},
+		{0, 5 * time.Minute},
+	}
+	for i, spec := range specs {
+		got := [2]time.Duration{spec.StartGrace, spec.FinishGrace}
+		if got != want[i] {
+			t.Errorf("jobs[%d] start_grace, finish_grace = %v, want %v", i, got, want[i])
+		}
+	}
 }
 
 func TestParseJobsErrors(t *testing.T) {
@@ -105,6 +139,31 @@ func TestParseJobsErrors(t *testing.T) {
 			name: "duration overflows the database column",
 			yaml: "jobs:\n  - id: a\n    start_interval: 1193047h\n    max_duration: 1m\n",
 			want: "must be at most",
+		},
+		{
+			name: "negative start grace",
+			yaml: "jobs:\n  - id: a\n    start_interval: 5m\n    max_duration: 1m\n    start_grace: -1s\n",
+			want: "start_grace must not be negative",
+		},
+		{
+			name: "negative finish grace",
+			yaml: "jobs:\n  - id: a\n    start_interval: 5m\n    max_duration: 1m\n    finish_grace: -1s\n",
+			want: "finish_grace must not be negative",
+		},
+		{
+			name: "negative default grace",
+			yaml: "defaults:\n  finish_grace: -30s\njobs:\n  - id: a\n    start_interval: 5m\n    max_duration: 1m\n",
+			want: "defaults: finish_grace must not be negative",
+		},
+		{
+			name: "invalid default grace",
+			yaml: "defaults:\n  start_grace: soon\njobs:\n  - id: a\n    start_interval: 5m\n    max_duration: 1m\n",
+			want: "defaults: invalid start_grace",
+		},
+		{
+			name: "unknown default field",
+			yaml: "defaults:\n  max_duration: 1m\njobs:\n  - id: a\n    start_interval: 5m\n    max_duration: 1m\n",
+			want: "field max_duration not found",
 		},
 		{
 			name: "zero interval",

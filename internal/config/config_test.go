@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadConfig(t *testing.T) {
@@ -24,12 +25,16 @@ func TestLoadConfig(t *testing.T) {
 				envToken:       token,
 				envListenAddr:  "127.0.0.1:9090",
 				envJobsFile:    "/srv/wozniak/jobs.yaml",
+				envAgentToken:  token + "-agent",
+				envAgentPoll:   "5s",
 			},
 			want: Config{
 				DatabaseURL: databaseURL,
 				Token:       token,
 				ListenAddr:  "127.0.0.1:9090",
 				JobsFile:    "/srv/wozniak/jobs.yaml",
+				AgentToken:  token + "-agent",
+				AgentPoll:   5 * time.Second,
 			},
 		},
 		{
@@ -43,6 +48,7 @@ func TestLoadConfig(t *testing.T) {
 				Token:       token,
 				ListenAddr:  defaultListenAddr,
 				JobsFile:    defaultJobsFile,
+				AgentPoll:   defaultAgentPoll,
 			},
 		},
 		{
@@ -84,6 +90,33 @@ func TestLoadConfig(t *testing.T) {
 				envListenAddr:  ":http",
 			},
 			wantErr: []string{envListenAddr},
+		},
+		{
+			name: "short agent token",
+			env: map[string]string{
+				envDatabaseURL: databaseURL,
+				envToken:       token,
+				envAgentToken:  "short",
+			},
+			wantErr: []string{envAgentToken},
+		},
+		{
+			name: "agent poll too often",
+			env: map[string]string{
+				envDatabaseURL: databaseURL,
+				envToken:       token,
+				envAgentPoll:   "100ms",
+			},
+			wantErr: []string{envAgentPoll},
+		},
+		{
+			name: "agent poll not a duration",
+			env: map[string]string{
+				envDatabaseURL: databaseURL,
+				envToken:       token,
+				envAgentPoll:   "15",
+			},
+			wantErr: []string{envAgentPoll},
 		},
 		{
 			name: "every problem",
@@ -128,6 +161,12 @@ func TestLoadConfig(t *testing.T) {
 			if got.JobsFile != tt.want.JobsFile {
 				t.Errorf("JobsFile = %q, want %q", got.JobsFile, tt.want.JobsFile)
 			}
+			if got.AgentToken != tt.want.AgentToken {
+				t.Errorf("AgentToken = %q, want %q", got.AgentToken, tt.want.AgentToken)
+			}
+			if got.AgentPoll != tt.want.AgentPoll {
+				t.Errorf("AgentPoll = %s, want %s", got.AgentPoll, tt.want.AgentPoll)
+			}
 		})
 	}
 }
@@ -135,7 +174,7 @@ func TestLoadConfig(t *testing.T) {
 func setEnv(t *testing.T, env map[string]string) {
 	t.Helper()
 
-	for _, name := range []string{envDatabaseURL, envToken, envListenAddr, envJobsFile} {
+	for _, name := range []string{envDatabaseURL, envToken, envListenAddr, envJobsFile, envAgentToken, envAgentPoll} {
 		t.Setenv(name, env[name])
 	}
 }

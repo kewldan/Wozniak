@@ -22,6 +22,11 @@ type Settings struct {
 	StartInterval time.Duration
 	MaxDuration   time.Duration
 	StartGrace    time.Duration
+	FinishGrace   time.Duration
+}
+
+func (s Settings) finishDueAt(startedAt time.Time) time.Time {
+	return startedAt.Add(s.MaxDuration + s.FinishGrace)
 }
 
 type Run struct {
@@ -51,7 +56,7 @@ func (r *Run) ApplyFinish(s Settings, t time.Time, exitCode int) bool {
 	}
 	r.FinishedAt = t
 	r.ExitCode = exitCode
-	r.Late = r.Started() && t.After(r.StartedAt.Add(s.MaxDuration))
+	r.Late = r.Started() && t.After(s.finishDueAt(r.StartedAt))
 	r.markSeen(t)
 	return true
 }
@@ -85,7 +90,7 @@ type RunState struct {
 func EvaluateRun(r Run, s Settings, now time.Time) RunState {
 	var st RunState
 	if r.Started() {
-		st.FinishDueAt = r.StartedAt.Add(s.MaxDuration)
+		st.FinishDueAt = s.finishDueAt(r.StartedAt)
 	}
 
 	switch {

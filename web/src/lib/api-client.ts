@@ -1,5 +1,5 @@
 import type { components } from "./api-types";
-import { mockJobs, mockRuns } from "./mocks";
+import { mockHosts, mockJobs, mockRuns } from "./mocks";
 
 type Schemas = components["schemas"];
 export const apiMode =
@@ -98,4 +98,8 @@ export async function getRun(runId: string): Promise<Schemas["RunDetail"]> {
     throw new ApiError(404, "not_found");
   }
   return run;
+}
+
+export async function getHosts(): Promise<Schemas["HostList"]> {
+  return useMocks ? mockHosts : getJson("/api/v1/hosts");
 }

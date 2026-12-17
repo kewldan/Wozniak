@@ -17,6 +17,9 @@ Installs jobrun, the demo job commands and the systemd units, then enables
 a timer for each job ID (default: every command in examples/jobs).
 
 Set WOZNIAK_URL and WOZNIAK_TOKEN to write $env_file.
+Also set WOZNIAK_AGENT_TOKEN (and WOZNIAK_AGENT_LISTEN, default
+127.0.0.1:9105) to run the agent the server polls; with a token in
+$env_file the script enables wozniak-agent.service.
 Set JOBRUN_BIN to install a prebuilt jobrun instead of building it.
 USAGE
 }
@@ -27,15 +30,17 @@ die() {
 }
 
 build_jobrun() {
-  local out="$1"
+  local out="$1" version ldflags
+  version="$(git -C "$repo" describe --tags --always --dirty 2>/dev/null || echo dev)"
+  ldflags="-s -w -X main.version=$version"
   if [[ -n "${JOBRUN_BIN:-}" ]]; then
     install -m 0755 "$JOBRUN_BIN" "$out/jobrun"
   elif command -v go >/dev/null; then
-    (cd "$repo" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/jobrun" ./cmd/jobrun)
+    (cd "$repo" && CGO_ENABLED=0 go build -trimpath -ldflags="$ldflags" -o "$out/jobrun" ./cmd/jobrun)
   elif command -v docker >/dev/null; then
     docker run --rm -v "$repo:/src:ro" -v "$out:/out" -w /src -e CGO_ENABLED=0 \
       -e GOFLAGS=-buildvcs=false "$go_image" \
-      go build -trimpath -ldflags="-s -w" -o /out/jobrun ./cmd/jobrun
+      go build -trimpath -ldflags="$ldflags" -o /out/jobrun ./cmd/jobrun
   else
     die "need Go, Docker or JOBRUN_BIN to get jobrun"
   fi
@@ -47,6 +52,10 @@ write_env() {
     local next
     next="$(mktemp /etc/wozniak/.jobrun.env.XXXXXX)"
     printf 'WOZNIAK_URL=%s\nWOZNIAK_TOKEN=%s\n' "$WOZNIAK_URL" "$WOZNIAK_TOKEN" >"$next"
+    if [[ -n "${WOZNIAK_AGENT_TOKEN:-}" ]]; then
+      printf 'WOZNIAK_AGENT_TOKEN=%s\nWOZNIAK_AGENT_LISTEN=%s\n' \
+        "$WOZNIAK_AGENT_TOKEN" "${WOZNIAK_AGENT_LISTEN:-127.0.0.1:9105}" >>"$next"
+    fi
     chown root:root "$next"
     chmod 0600 "$next"
     mv -f "$next" "$env_file"
@@ -99,12 +108,21 @@ main() {
 
   write_env
 
-  install -m 0644 "$repo/deploy/systemd/jobrun@.service" "$repo/deploy/systemd/jobrun@.timer" "$unit_dir/"
+  install -m 0644 "$repo/deploy/systemd/jobrun@.service" "$repo/deploy/systemd/jobrun@.timer" \
+    "$repo/deploy/systemd/wozniak-agent.service" "$unit_dir/"
   systemctl daemon-reload
   for id in "${jobs[@]}"; do
     systemctl enable --now "jobrun@$id.timer"
   done
   systemctl list-timers 'jobrun@*' --no-pager
+
+  if grep -Eq '^WOZNIAK_AGENT_TOKEN=.{32,}$' "$env_file"; then
+    systemctl enable wozniak-agent.service
+    systemctl restart wozniak-agent.service
+    systemctl --no-pager --lines=3 status wozniak-agent.service || true
+  else
+    echo "agent not started: set WOZNIAK_AGENT_TOKEN (32+ characters) in $env_file and rerun" >&2
+  fi
 }
 
 main "$@"
