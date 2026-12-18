@@ -13,6 +13,9 @@ const nightlyBackup: Schemas["Run"] = {
   duration_ms: 161495,
   exit_code: 0,
   message: null,
+  host: "vm-01",
+  start_host: "vm-01",
+  finish_host: "vm-01",
 };
 
 const previousBackup: Schemas["Run"] = {
@@ -26,6 +29,9 @@ const previousBackup: Schemas["Run"] = {
   duration_ms: 2471790,
   exit_code: 0,
   message: null,
+  host: "vm-01",
+  start_host: "vm-01",
+  finish_host: "vm-01",
 };
 
 const olderBackups: Schemas["Run"][] = Array.from({ length: 9 }, (_, index) => {
@@ -42,6 +48,9 @@ const olderBackups: Schemas["Run"][] = Array.from({ length: 9 }, (_, index) => {
     duration_ms: 120_000,
     exit_code: 0,
     message: null,
+    host: "vm-01",
+    start_host: "vm-01",
+    finish_host: "vm-01",
   };
 });
 
@@ -56,6 +65,9 @@ const backupWithoutStart: Schemas["RunDetail"] = {
   duration_ms: null,
   exit_code: 0,
   message: "Резервная копия сохранена",
+  host: "vm-01",
+  start_host: null,
+  finish_host: "vm-01",
   start: null,
   finish: {
     occurred_at: "2026-11-09T03:02:00.000Z",
@@ -77,6 +89,9 @@ const reportExport: Schemas["Run"] = {
   duration_ms: 3180,
   exit_code: 1,
   message: "Не удалось записать отчёт",
+  host: "vm-01",
+  start_host: "vm-01",
+  finish_host: "vm-01",
 };
 
 const cacheRefresh: Schemas["Run"] = {
@@ -90,6 +105,9 @@ const cacheRefresh: Schemas["Run"] = {
   duration_ms: null,
   exit_code: null,
   message: null,
+  host: "vm-01",
+  start_host: "vm-01",
+  finish_host: null,
 };
 
 const dataSync: Schemas["Run"] = {
@@ -103,6 +121,9 @@ const dataSync: Schemas["Run"] = {
   duration_ms: 12000,
   exit_code: 2,
   message: null,
+  host: "vm-01",
+  start_host: "vm-01",
+  finish_host: "vm-01",
 };
 
 const snapshotUpload: Schemas["Run"] = {
@@ -116,6 +137,9 @@ const snapshotUpload: Schemas["Run"] = {
   duration_ms: null,
   exit_code: null,
   message: null,
+  host: "vm-01",
+  start_host: "vm-01",
+  finish_host: null,
 };
 
 export const mockJobs: Schemas["JobList"] = {

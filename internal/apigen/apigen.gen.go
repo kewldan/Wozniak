@@ -694,8 +694,16 @@ type Run struct {
 	// there is no start.
 	FinishDueAt *time.Time `json:"finish_due_at"`
 
+	// FinishHost Host from the finish event; `null` while unfinished or if the
+	// event itself has no host.
+	FinishHost *string `json:"finish_host"`
+
 	// FinishedAt Server time the finish event was received; `null` if not yet.
 	FinishedAt *time.Time `json:"finished_at"`
+
+	// Host Machine that ran the job: `start_host`, or `finish_host` when
+	// `start_host` is `null`; `null` if neither event has a host.
+	Host *string `json:"host"`
 
 	// JobId Permanent job ID from the server configuration. Matches the systemd
 	// instance name (`jobrun@<job_id>.timer`).
@@ -717,6 +725,10 @@ type Run struct {
 	//
 	// Examples: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
 	RunId RunId `json:"run_id"`
+
+	// StartHost Host from the start event; `null` if the start was lost or the
+	// event itself has no host.
+	StartHost *string `json:"start_host"`
 
 	// StartedAt Server time the start event was received; `null` if it was lost.
 	StartedAt *time.Time `json:"started_at"`
@@ -749,8 +761,16 @@ type RunDetail struct {
 	// there is no start.
 	FinishDueAt *time.Time `json:"finish_due_at"`
 
+	// FinishHost Host from the finish event; `null` while unfinished or if the
+	// event itself has no host.
+	FinishHost *string `json:"finish_host"`
+
 	// FinishedAt Server time the finish event was received; `null` if not yet.
 	FinishedAt *time.Time `json:"finished_at"`
+
+	// Host Machine that ran the job: `start_host`, or `finish_host` when
+	// `start_host` is `null`; `null` if neither event has a host.
+	Host *string `json:"host"`
 
 	// JobId Permanent job ID from the server configuration. Matches the systemd
 	// instance name (`jobrun@<job_id>.timer`).
@@ -775,6 +795,10 @@ type RunDetail struct {
 
 	// Start Start event, or `null` if it was not received.
 	Start *EventInfo `json:"start"`
+
+	// StartHost Host from the start event; `null` if the start was lost or the
+	// event itself has no host.
+	StartHost *string `json:"start_host"`
 
 	// StartedAt Server time the start event was received; `null` if it was lost.
 	StartedAt *time.Time `json:"started_at"`
