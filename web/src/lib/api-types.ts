@@ -1154,7 +1154,37 @@ export interface operations {
                      *           "message": null,
                      *           "host": "vm-01",
                      *           "start_host": "vm-01",
-                     *           "finish_host": "vm-01"
+                     *           "finish_host": null
+                     *         },
+                     *         {
+                     *           "run_id": "019a9700-0000-7000-8000-000000000010",
+                     *           "job_id": "nightly-backup",
+                     *           "status": "succeeded",
+                     *           "late": false,
+                     *           "started_at": null,
+                     *           "finished_at": "2026-11-09T03:02:00.000Z",
+                     *           "finish_due_at": null,
+                     *           "duration_ms": null,
+                     *           "exit_code": 0,
+                     *           "message": "Backup finished",
+                     *           "host": "vm-02",
+                     *           "start_host": null,
+                     *           "finish_host": "vm-02"
+                     *         },
+                     *         {
+                     *           "run_id": "019a9700-0000-7000-8000-000000000011",
+                     *           "job_id": "nightly-backup",
+                     *           "status": "succeeded",
+                     *           "late": false,
+                     *           "started_at": "2026-11-08T03:00:00.000Z",
+                     *           "finished_at": "2026-11-08T03:01:00.000Z",
+                     *           "finish_due_at": "2026-11-08T03:30:00.000Z",
+                     *           "duration_ms": 60000,
+                     *           "exit_code": 0,
+                     *           "message": null,
+                     *           "host": null,
+                     *           "start_host": null,
+                     *           "finish_host": null
                      *         }
                      *       ],
                      *       "next_cursor": "eyJ0IjoiMjAyNi0xMS0xOFQwMzowMDowMC41MDVaIn0"
