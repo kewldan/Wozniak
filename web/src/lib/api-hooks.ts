@@ -1,5 +1,13 @@
 import useSWR from "swr";
-import { ApiError, getJob, getJobRuns, getJobs, getRun } from "./api-client";
+import {
+  ApiError,
+  getHostMetrics,
+  getHosts,
+  getJob,
+  getJobRuns,
+  getJobs,
+  getRun,
+} from "./api-client";
 
 const options = {
   refreshInterval: 10_000,
@@ -27,4 +35,16 @@ export function useJobRuns(jobId: string, cursor: string | null) {
 
 export function useRun(runId: string) {
   return useSWR(["run", runId], ([, id]) => getRun(id), options);
+}
+
+export function useHosts() {
+  return useSWR("hosts", getHosts, options);
+}
+
+export function useHostMetrics(host: string) {
+  return useSWR(["host-metrics", host], ([, name]) => getHostMetrics(name), {
+    ...options,
+    refreshInterval: 30_000,
+    keepPreviousData: false,
+  });
 }

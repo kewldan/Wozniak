@@ -14,19 +14,19 @@ Names match `RunStatus` and `JobState` in [`api/openapi.yaml`](../api/openapi.ya
 
 | Name | Meaning |
 |------|---------|
-| `I`, `D`, `G` | Job settings: `start_interval`, `max_duration`, `start_grace` |
+| `I`, `D`, `G`, `R` | Job settings: `start_interval`, `max_duration`, `start_grace`, `finish_grace` |
 | `M` | `monitoring_since`: when the server started watching the job |
 | `S`, `F` | `received_at` of a run's start and finish; either may be missing |
 
 ## Run status
 
-`finish_due_at = S + D` (none without a start).
+`finish_due_at = S + D + R` (none without a start).
 
 | Start | Finish | Status | `late` |
 |-------|--------|--------|--------|
-| yes | no, `now <= S + D` | `running` | false |
-| yes | no, `now > S + D` | `finish_overdue` | true |
-| any | yes, exit 0 | `succeeded` | `F > S + D` (false without a start) |
+| yes | no, `now <= finish_due_at` | `running` | false |
+| yes | no, `now > finish_due_at` | `finish_overdue` | true |
+| any | yes, exit 0 | `succeeded` | `F > finish_due_at` (false without a start) |
 | any | yes, exit ≠ 0 | `failed` | same |
 
 - A finish always wins: a `finish_overdue` run becomes `succeeded`/`failed`
@@ -66,8 +66,9 @@ change afterwards. A repeated event changes nothing.
 
 ## Examples
 
-All with `I = 5m`, `D = 1m`, `G = 1m`, `M = 10:00:00`. Times are server
-times. Each row is one test: apply the events, evaluate at `now`.
+All with `I = 5m`, `D = 1m`, `G = 1m`, `M = 10:00:00`, and `R = 0s`
+unless the row says otherwise. Times are server times. Each row is one
+test: apply the events, evaluate at `now`.
 
 | # | Events | `now` | Run | `late` | Job | `next_start_due_at` |
 |---|--------|-------|-----|--------|-----|---------------------|
@@ -86,3 +87,9 @@ times. Each row is one test: apply the events, evaluate at `now`.
 | 13 | finish 10:03:05 exit 0, then start 10:03:06 | 10:04 | `succeeded` | false | `succeeded` | 10:09:06 |
 | 14 | as 4, plus a repeated finish 10:03:45 | 10:04 | unchanged | false | `succeeded` | 10:09:00 |
 | 15 | as 7, server down 10:03:30–10:05 | 10:05 | `finish_overdue` | true | `finish_overdue` since 10:04:00 | 10:09:00 |
+| 16 | `R = 30s`, start 10:03 | 10:04:30 | `running` | false | `running` | 10:09:00 |
+| 17 | `R = 30s`, start 10:03 | 10:04:31 | `finish_overdue` | true | `finish_overdue` since 10:04:30 | 10:09:00 |
+| 18 | `R = 30s`, start 10:03, finish 10:04:20 exit 0 | 10:05 | `succeeded` | false | `succeeded` | 10:09:00 |
+| 19 | `R = 30s`, start 10:03, finish 10:04:40 exit 0 | 10:05 | `succeeded` | true | `succeeded` | 10:09:00 |
+
+`R` moves only the finish deadline: `next_start_due_at` stays the same.

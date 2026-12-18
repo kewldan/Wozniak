@@ -213,6 +213,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hosts/{host}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the latest machine metrics and bucketed history */
+        get: operations["getHostMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -374,10 +391,15 @@ export interface components {
         JobSettings: {
             /** @description Expected maximum interval between run starts. */
             start_interval_seconds: number;
-            /** @description Allowed run duration before the finish is overdue. */
+            /** @description Expected run duration. */
             max_duration_seconds: number;
             /** @description Extra margin before a missing start is reported. */
             start_grace_seconds: number;
+            /**
+             * @description Extra margin after `max_duration_seconds` before a missing finish
+             *     is reported and a received finish counts as late.
+             */
+            finish_grace_seconds: number;
         };
         Job: {
             id: components["schemas"]["JobId"];
@@ -431,7 +453,8 @@ export interface components {
             /**
              * Format: date-time
              * @description Server time by which the finish is expected (`started_at` plus
-             *     `max_duration_seconds`); `null` when there is no start.
+             *     `max_duration_seconds` plus `finish_grace_seconds`); `null` when
+             *     there is no start.
              */
             finish_due_at: string | null;
             /**
@@ -620,6 +643,30 @@ export interface components {
              *     latest poll succeeded.
              */
             error: string | null;
+        };
+        HostMetrics: {
+            host: components["schemas"]["HostName"];
+            bucket: components["schemas"]["StatsBucketSize"];
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @description A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet. */
+            stale: boolean;
+            /** @description Latest available scrape regardless of the requested range. */
+            latest: components["schemas"]["HostMetricPoint"][];
+            /** @description Averages by bucket and series, ordered by time. Missing series have no points. */
+            items: components["schemas"]["HostMetricPoint"][];
+        };
+        HostMetricPoint: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            metric: "uptime_seconds" | "load1" | "load5" | "load15" | "memory_total_bytes" | "memory_available_bytes" | "disk_total_bytes" | "disk_available_bytes";
+            /** @description Configured filesystem path for disk metrics. */
+            mount: string | null;
+            /** Format: double */
+            value: number;
         };
         HostList: {
             items: components["schemas"]["Host"][];
@@ -920,7 +967,8 @@ export interface operations {
                      *           "settings": {
                      *             "start_interval_seconds": 86400,
                      *             "max_duration_seconds": 1800,
-                     *             "start_grace_seconds": 600
+                     *             "start_grace_seconds": 600,
+                     *             "finish_grace_seconds": 0
                      *           },
                      *           "next_start_due_at": "2026-11-21T03:10:00.530Z",
                      *           "last_run": {
@@ -945,7 +993,8 @@ export interface operations {
                      *           "settings": {
                      *             "start_interval_seconds": 3600,
                      *             "max_duration_seconds": 300,
-                     *             "start_grace_seconds": 300
+                     *             "start_grace_seconds": 300,
+                     *             "finish_grace_seconds": 0
                      *           },
                      *           "next_start_due_at": "2026-11-20T11:15:00.000Z",
                      *           "last_run": {
@@ -997,7 +1046,8 @@ export interface operations {
                      *       "settings": {
                      *         "start_interval_seconds": 86400,
                      *         "max_duration_seconds": 1800,
-                     *         "start_grace_seconds": 600
+                     *         "start_grace_seconds": 600,
+                     *         "finish_grace_seconds": 0
                      *       },
                      *       "next_start_due_at": "2026-11-21T03:10:00.530Z",
                      *       "last_run": {
@@ -1394,6 +1444,38 @@ export interface operations {
                     "application/json": components["schemas"]["Host"];
                 };
             };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getHostMetrics: {
+        parameters: {
+            query?: {
+                /** @description Aggregation bucket. Defaults to hour. */
+                bucket?: components["schemas"]["StatsBucketSize"];
+                /** @description Start of the range. Defaults to 24 hours before to for hourly buckets. */
+                from?: string;
+                /** @description End of the range. Defaults to the current time. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                host: components["schemas"]["HostName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest scrape and averages for the requested range. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostMetrics"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };

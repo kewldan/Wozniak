@@ -5,29 +5,44 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
-	envDatabaseURL = "WOZNIAK_DATABASE_URL"
-	envToken       = "WOZNIAK_TOKEN"
-	envListenAddr  = "WOZNIAK_LISTEN_ADDR"
-	envJobsFile    = "WOZNIAK_JOBS_FILE"
+	envDatabaseURL   = "WOZNIAK_DATABASE_URL"
+	envToken         = "WOZNIAK_TOKEN"
+	envListenAddr    = "WOZNIAK_LISTEN_ADDR"
+	envJobsFile      = "WOZNIAK_JOBS_FILE"
+	envAgentToken    = "WOZNIAK_AGENT_TOKEN"
+	envTelegramToken = "WOZNIAK_TELEGRAM_BOT_TOKEN"
+	envTelegramChat  = "WOZNIAK_TELEGRAM_CHAT_ID"
+	envAgentPoll     = "WOZNIAK_AGENT_POLL_INTERVAL"
 )
 
 const (
 	defaultListenAddr = ":8080"
 	defaultJobsFile   = "/etc/wozniak/jobs.yaml"
 	minTokenLength    = 32
+	defaultAgentPoll  = 15 * time.Second
+	minAgentPoll      = time.Second
+	maxAgentPoll      = 10 * time.Minute
 )
 
 type Config struct {
-	DatabaseURL string
-	Token       string
-	ListenAddr  string
-	JobsFile    string
+	DatabaseURL   string
+	Token         string
+	ListenAddr    string
+	JobsFile      string
+	AgentToken    string
+	AgentPoll     time.Duration
+	TelegramToken string
+	TelegramChat  string
 }
+
+var telegramTokenPattern = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
 
 func LoadConfig() (Config, error) {
 	var problems []error
@@ -53,6 +68,28 @@ func LoadConfig() (Config, error) {
 		problems = append(problems, err)
 	}
 
+	agentToken := os.Getenv(envAgentToken)
+	if agentToken != "" && len(agentToken) < minTokenLength {
+		problems = append(problems, fmt.Errorf(
+			"%s must be at least %d characters, got %d",
+			envAgentToken, minTokenLength, len(agentToken),
+		))
+	}
+
+	agentPoll, err := loadAgentPoll()
+	if err != nil {
+		problems = append(problems, err)
+	}
+
+	telegramToken := strings.TrimSpace(os.Getenv(envTelegramToken))
+	telegramChat := strings.TrimSpace(os.Getenv(envTelegramChat))
+	if (telegramToken == "") != (telegramChat == "") {
+		problems = append(problems, fmt.Errorf("set both %s and %s", envTelegramToken, envTelegramChat))
+	}
+	if telegramToken != "" && !telegramTokenPattern.MatchString(telegramToken) {
+		problems = append(problems, fmt.Errorf("%s is not a valid bot token", envTelegramToken))
+	}
+
 	if len(problems) > 0 {
 		return Config{}, fmt.Errorf("invalid configuration: %w", errors.Join(problems...))
 	}
@@ -63,11 +100,29 @@ func LoadConfig() (Config, error) {
 	}
 
 	return Config{
-		DatabaseURL: databaseURL,
-		Token:       token,
-		ListenAddr:  listenAddr,
-		JobsFile:    jobsFile,
+		DatabaseURL:   databaseURL,
+		Token:         token,
+		ListenAddr:    listenAddr,
+		JobsFile:      jobsFile,
+		AgentToken:    agentToken,
+		AgentPoll:     agentPoll,
+		TelegramToken: telegramToken,
+		TelegramChat:  telegramChat,
 	}, nil
+}
+
+func loadAgentPoll() (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(envAgentPoll))
+	if raw == "" {
+		return defaultAgentPoll, nil
+	}
+
+	value, err := time.ParseDuration(raw)
+	if err != nil || value < minAgentPoll || value > maxAgentPoll {
+		return 0, fmt.Errorf("%s must be a duration from %s to %s, got %q", envAgentPoll, minAgentPoll, maxAgentPoll, raw)
+	}
+
+	return value, nil
 }
 
 func loadListenAddr() (string, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,11 +40,16 @@ type EventReceipt struct {
 }
 
 type EventService struct {
-	pool *pgxpool.Pool
+	pool          *pgxpool.Pool
+	notifications bool
 }
 
 func NewEventService(pool *pgxpool.Pool) *EventService {
 	return &EventService{pool: pool}
+}
+
+func (s *EventService) WithNotifications() *EventService {
+	return &EventService{pool: s.pool, notifications: true}
 }
 
 func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventReceipt, error) {
@@ -59,7 +65,12 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 
 	queries := New(tx)
 
-	job, err := queries.GetJob(ctx, in.JobID)
+	getJob := queries.GetJob
+	if s.notifications {
+		// Serialize observations of fast successive runs for the same job.
+		getJob = queries.GetJobForNotification
+	}
+	job, err := getJob(ctx, in.JobID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return EventReceipt{}, ErrJobNotFound
@@ -121,6 +132,12 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		}
 	}
 
+	if applied && s.notifications {
+		if err := observeEventNotification(ctx, tx, job); err != nil {
+			log.Printf("queue telegram notification for %s: %v", job.ID, err)
+		}
+	}
+
 	if _, err := queries.InsertEvent(ctx, InsertEventParams{
 		ReceivedAt: receivedAt,
 		RunID:      in.RunID,
@@ -146,6 +163,32 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		ReceivedAt: receivedAt,
 		Duplicate:  !applied,
 	}, nil
+}
+
+// A PostgreSQL statement error aborts its transaction. Use a savepoint so
+// accepting the run and its event does not depend on the Telegram outbox.
+func observeEventNotification(ctx context.Context, tx pgx.Tx, job Job) error {
+	savepoint, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = savepoint.Rollback(ctx) }()
+
+	at := time.Now().UTC()
+	q := New(savepoint)
+	runs, err := q.ListStateRunsForJob(ctx, job.ID)
+	if err != nil {
+		return err
+	}
+	recent := make([]monitor.Run, 0, len(runs))
+	for _, run := range runs {
+		recent = append(recent, run.Monitor())
+	}
+	status := JobStatus{Job: job, State: monitor.Evaluate(job.Monitor(), recent, at)}
+	if err := q.ObserveNotifications(ctx, at, []JobStatus{status}); err != nil {
+		return err
+	}
+	return savepoint.Commit(ctx)
 }
 
 func firstReceivedAt(row Run, eventType string, fallback time.Time) time.Time {
@@ -223,5 +266,6 @@ func settingsFromJob(job Job) monitor.Settings {
 		StartInterval: time.Duration(job.StartIntervalSeconds) * time.Second,
 		MaxDuration:   time.Duration(job.MaxDurationSeconds) * time.Second,
 		StartGrace:    time.Duration(job.StartGraceSeconds) * time.Second,
+		FinishGrace:   time.Duration(job.FinishGraceSeconds) * time.Second,
 	}
 }

@@ -14,6 +14,9 @@ Secrets stay out of Git: `.env`, `config/jobs.yaml` and
 | `WOZNIAK_TOKEN` | required | Sender token, at least 32 characters |
 | `WOZNIAK_JOBS_FILE` | `/etc/wozniak/jobs.yaml` | Jobs file |
 | `WOZNIAK_LISTEN_ADDR` | `:8080` | HTTP address |
+| `WOZNIAK_AGENT_TOKEN` | required with `hosts` | Agent token, at least 32 characters |
+| `WOZNIAK_TELEGRAM_BOT_TOKEN` and `WOZNIAK_TELEGRAM_CHAT_ID` | unset | Enable Telegram alerts when both are set |
+| `WOZNIAK_AGENT_POLL_INTERVAL` | `15s` | How often the server polls every agent, `1s` to `10m` |
 
 The server does not start if a required variable is missing. Compose mounts
 `config/` at `/etc/wozniak`. The Dev Container already sets dev values.
@@ -21,12 +24,17 @@ The server does not start if a required variable is missing. Compose mounts
 ## Jobs
 
 ```yaml
+defaults:
+  start_grace: 2m
+  finish_grace: 1m
+
 jobs:
   - id: nightly-backup
     name: Nightly database backup
     start_interval: 24h
     max_duration: 30m
     start_grace: 10m
+    finish_grace: 5m
 ```
 
 | Field | Required | Meaning |
@@ -34,11 +42,17 @@ jobs:
 | `id` | yes | `[a-z0-9][a-z0-9_-]{0,62}`; also the systemd instance name |
 | `name` | no | Panel name, defaults to `id` |
 | `start_interval` | yes | Max time between run starts |
-| `max_duration` | yes | Max time from start to finish |
+| `max_duration` | yes | Expected time from start to finish |
 | `start_grace` | no | Margin before "no expected start", default `1m` |
+| `finish_grace` | no | Margin after `max_duration` before "no finish in time" and the late mark, default `0s` |
+
+`defaults` is optional and sets `start_grace` and `finish_grace` for every
+job that does not set its own value. A job value always wins, `0s` included.
+Rules for deadlines: [state model](state-model.md).
 
 Durations are Go durations in whole seconds (`30s`, `5m`, `24h`). Unknown
-fields, duplicate IDs and an empty list stop the server at startup.
+fields (in a job or in `defaults`), negative margins, duplicate IDs and an
+empty list stop the server at startup.
 
 The file is read at startup only; restart the server after editing it.
 
@@ -47,11 +61,54 @@ The file is read at startup only; restart the server after editing it.
 - Removed `id`: hidden from the panel, history kept, events get
   `422 unknown_job`. If it comes back, monitoring starts over.
 
+## Machines
+
+The same file lists the machines whose agents the server polls:
+
+```yaml
+hosts:
+  - name: m3105
+    address: host.docker.internal:9105
+```
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `name` | yes | Hostname, the value jobrun sends in the `host` field of events |
+| `address` | yes | `host:port` of `jobrun agent` on that machine (FQDN or IP) |
+
+The section is optional. With machines listed, the server needs
+`WOZNIAK_AGENT_TOKEN`. The server requests `GET /healthz` first and then `GET /metrics` within the same poll timeout. A
+machine changes state after two failed polls in a row:
+
+| State | Meaning |
+|-------|---------|
+| `unknown` | Listed, no result yet |
+| `online` | The agent answered |
+| `agent_down` | The machine answered, the agent did not: connection refused, HTTP error or wrong token |
+| `unreachable` | No answer from the machine: timeout, DNS or network error |
+
+`state_since` of a failed state is the time of the first failed poll. Every
+change is logged as `host <name>: <from> -> <to> since <time> (<reason>)`.
+Removed and returning machines behave like jobs. The panel and
+`GET /api/v1/hosts` never show the address.
+
+In Compose the server reaches the host it runs on as `host.docker.internal`
+(`host-gateway`, the `docker0` address, usually `172.17.0.1`), so the agent
+on that host must listen there, not on `127.0.0.1`.
+
 ## Sender token
 
 One token for all jobs: there is one machine and one team. Generate it with
 `openssl rand -hex 32` and set the same value on the server (`.env`) and in
 `/etc/wozniak/jobrun.env`. To rotate, change both and restart the server.
+
+## Agent token
+
+A second token, `WOZNIAK_AGENT_TOKEN`, goes the other way: the server sends
+it to the agents. Set the same value in `.env` and in
+`/etc/wozniak/jobrun.env` on every machine. A machine therefore holds only a
+token that lets someone read its agent version and uptime, and the sender
+token that lets it report runs; neither runs anything on it.
 
 ## jobrun
 
@@ -62,6 +119,9 @@ One token for all jobs: there is one machine and one team. Generate it with
 |----------|---------|---------|
 | `WOZNIAK_URL` | unset | Server URL, for example `http://192.0.2.10:8080` |
 | `WOZNIAK_TOKEN` | unset | Sender token |
+| `WOZNIAK_AGENT_TOKEN` | unset | Agent token; `jobrun agent` refuses to start without it |
+| `WOZNIAK_AGENT_LISTEN` | `127.0.0.1:9105` | Agent address |
+| `WOZNIAK_AGENT_DISKS` | unset | Comma-separated absolute paths for additional filesystems, up to 16 including `/` |
 | `WOZNIAK_START_BUDGET` | `10s` | Total time to deliver start, up to `1m` |
 | `WOZNIAK_FINISH_BUDGET` | `1m` | Total time to deliver finish, up to `10m` |
 | `WOZNIAK_RETRY_BACKOFF` | `500ms` | First base retry pause, up to `10m` |
@@ -90,9 +150,9 @@ sum of the start budget, command runtime, and finish budget to fit in that
 interval. The systemd unit holds the `flock` lock until jobrun exits, so an
 overlapping scheduled run is skipped.
 
-The command gets the same environment without `WOZNIAK_TOKEN`. Jobrun
-passes SIGINT, SIGTERM and SIGHUP to the command, waits for it, and
-reports `128 + signal` as usual.
+The command gets the same environment without `WOZNIAK_TOKEN` and
+`WOZNIAK_AGENT_TOKEN`. Jobrun passes SIGINT, SIGTERM and SIGHUP to the
+command, waits for it, and reports `128 + signal` as usual.
 
 Use `jobrun <job-id> -- <command> [args...]`. The job ID follows the same
 format as the jobs configuration above. `jobrun -h` and `jobrun --help` show
@@ -111,6 +171,17 @@ updating after that. Linux wait statistics supply final CPU time and peak
 RSS even for short commands with an empty sample array. They can include
 children reaped by the command. Missing proc data skips a point. Other
 platforms omit `resources`. No sampling failure changes the exit code.
+
+## Agent
+
+`jobrun agent` runs as
+[`wozniak-agent.service`](../deploy/systemd/wozniak-agent.service): a small
+HTTP server with two read endpoints, `GET /healthz` and `GET /metrics`
+([`api/agent.yaml`](../api/agent.yaml)), that answers the hostname, jobrun
+version and start time. Every request needs the agent token. The agent
+accepts no commands and runs as a throwaway system user without
+capabilities and with a read-only file system. Open its port only to the
+server.
 
 ## Demo jobs
 
@@ -132,3 +203,47 @@ jobrun demo-failure -- examples/jobs/demo-failure
 
 `nightly-backup` has no command: it shows a job that never starts and turns
 `start_overdue` once `start_interval` plus `start_grace` pass.
+
+## Telegram alerts
+
+Set `WOZNIAK_TELEGRAM_BOT_TOKEN` and `WOZNIAK_TELEGRAM_CHAT_ID` in the
+server's `.env`. Start a conversation with the bot or add it to the target
+chat before enabling alerts. Recreate the server container after changing the
+environment. The wrapper and agent do not need either value.
+
+The server alerts on a failed job, a missing finish, or a missed start. A
+subsequent successful run sends a recovery message. Starting another run
+leaves the previous problem active until success or a different problem.
+PostgreSQL stores transitions and queued alerts across restarts. Preparing
+a request leaves the alert queued. Just before dispatch, the server records
+the start of the attempt in PostgreSQL. If it stops before that record is
+written, the next worker can deliver the alert. Once the attempt is marked,
+the server cannot distinguish a crash before the network call from a loss
+of the Telegram response. It keeps unconfirmed attempts in the outbox for
+seven days and does not resend them, to avoid duplicate messages. The worker
+prunes expired attempts at startup and once an hour. It logs definitive
+rejections such as HTTP 401 or 403 and removes those entries immediately.
+A confirmed Telegram rate limit returns the message to the queue for a
+later attempt.
+An error while queuing an alert does not discard the accepted job event.
+Delivery failures appear in the server logs.
+
+## Machine resource metrics
+
+The agent serves token-protected Prometheus text at `GET /metrics`.
+On Linux it reads system uptime, load averages and memory from `/proc`, and
+filesystem capacity from `statfs`. On other platforms it reports agent
+uptime only. The root filesystem is always included on Linux. Add other
+absolute paths with `WOZNIAK_AGENT_DISKS`, for example
+`WOZNIAK_AGENT_DISKS=/var/lib/postgresql,/mnt/data`. Use paths readable by the
+agent's systemd user. Restart the agent after changing its environment. Pass
+this variable again when rerunning `deploy/install.sh` with sender settings.
+
+The server polls metrics alongside health and keeps the machine online when
+an older agent lacks `/metrics` or when a metrics response is unusable.
+`GET /api/v1/hosts/{host}/metrics` returns the last scrape and hourly or daily
+averages. When a poll produces no new scrape, the panel labels the last
+available readings as stale and keeps the history visible. Raw samples have a
+30-day retention policy and aggregates have a 180-day retention policy.
+The dashboard shows available memory, free disk space and load history
+across the last 24 hours. An empty series has no measurements.
