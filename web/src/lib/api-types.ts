@@ -449,13 +449,19 @@ export interface components {
              */
             message: string | null;
             /**
-             * @description Machine that ran the job: `start_host`, or `finish_host` when the
-             *     start was lost; `null` if neither event has a host.
+             * @description Machine that ran the job: `start_host`, or `finish_host` when
+             *     `start_host` is `null`; `null` if neither event has a host.
              */
             host: string | null;
-            /** @description Host from the start event; `null` if the start was lost. */
+            /**
+             * @description Host from the start event; `null` if the start was lost or the
+             *     event itself has no host.
+             */
             start_host: string | null;
-            /** @description Host from the finish event; `null` until finished. */
+            /**
+             * @description Host from the finish event; `null` while unfinished or if the
+             *     event itself has no host.
+             */
             finish_host: string | null;
         };
         EventInfo: {
@@ -933,7 +939,10 @@ export interface operations {
                      *             "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *             "duration_ms": 161495,
                      *             "exit_code": 0,
-                     *             "message": null
+                     *             "message": null,
+                     *             "host": "vm-01",
+                     *             "start_host": "vm-01",
+                     *             "finish_host": "vm-01"
                      *           }
                      *         },
                      *         {
@@ -958,7 +967,10 @@ export interface operations {
                      *             "finish_due_at": "2026-11-20T10:15:00.000Z",
                      *             "duration_ms": 3180,
                      *             "exit_code": 1,
-                     *             "message": null
+                     *             "message": null,
+                     *             "host": "vm-01",
+                     *             "start_host": "vm-01",
+                     *             "finish_host": "vm-01"
                      *           }
                      *         }
                      *       ]
@@ -1010,7 +1022,10 @@ export interface operations {
                      *         "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *         "duration_ms": null,
                      *         "exit_code": null,
-                     *         "message": null
+                     *         "message": null,
+                     *         "host": "vm-01",
+                     *         "start_host": "vm-01",
+                     *         "finish_host": null
                      *       }
                      *     }
                      */
@@ -1056,7 +1071,10 @@ export interface operations {
                      *           "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *           "duration_ms": 161495,
                      *           "exit_code": 0,
-                     *           "message": null
+                     *           "message": null,
+                     *           "host": "vm-01",
+                     *           "start_host": "vm-01",
+                     *           "finish_host": "vm-01"
                      *         },
                      *         {
                      *           "run_id": "019a9c8a-2b11-7f05-8d3a-c1e47b90f2d8",
@@ -1068,7 +1086,10 @@ export interface operations {
                      *           "finish_due_at": "2026-11-19T03:30:00.480Z",
                      *           "duration_ms": 2471790,
                      *           "exit_code": 0,
-                     *           "message": null
+                     *           "message": null,
+                     *           "host": "vm-01",
+                     *           "start_host": "vm-01",
+                     *           "finish_host": "vm-01"
                      *         },
                      *         {
                      *           "run_id": "019a9763-5e2c-7a90-b4f1-08d2e6c3a7b4",
@@ -1080,7 +1101,10 @@ export interface operations {
                      *           "finish_due_at": "2026-11-18T03:30:00.505Z",
                      *           "duration_ms": null,
                      *           "exit_code": null,
-                     *           "message": null
+                     *           "message": null,
+                     *           "host": "vm-01",
+                     *           "start_host": "vm-01",
+                     *           "finish_host": "vm-01"
                      *         }
                      *       ],
                      *       "next_cursor": "eyJ0IjoiMjAyNi0xMS0xOFQwMzowMDowMC41MDVaIn0"
@@ -1123,6 +1147,9 @@ export interface operations {
                      *       "duration_ms": 2471790,
                      *       "exit_code": 0,
                      *       "message": null,
+                     *       "host": "vm-01",
+                     *       "start_host": "vm-01",
+                     *       "finish_host": "vm-01",
                      *       "start": {
                      *         "occurred_at": "2026-11-19T03:00:00.402Z",
                      *         "received_at": "2026-11-19T03:00:00.480Z",
