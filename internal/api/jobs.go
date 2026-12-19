@@ -167,12 +167,13 @@ func jobToAPI(view store.JobView, now time.Time) apigen.Job {
 	state := view.Status.State
 
 	out := apigen.Job{
-		Id:              job.ID,
-		Name:            job.Name,
-		State:           apigen.JobState(state.State),
-		StateSince:      state.Since.UTC(),
-		MonitoringSince: job.MonitoringSince.UTC(),
-		NextStartDueAt:  state.NextStartDueAt.UTC(),
+		WeeklySuccessPercent: view.WeeklySuccessPercent,
+		Id:                   job.ID,
+		Name:                 job.Name,
+		State:                apigen.JobState(state.State),
+		StateSince:           state.Since.UTC(),
+		MonitoringSince:      job.MonitoringSince.UTC(),
+		NextStartDueAt:       state.NextStartDueAt.UTC(),
 		Settings: apigen.JobSettings{
 			StartIntervalSeconds: int(job.StartIntervalSeconds),
 			MaxDurationSeconds:   int(job.MaxDurationSeconds),
