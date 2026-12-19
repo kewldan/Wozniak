@@ -845,6 +845,9 @@ type RunMetrics struct {
 type RunPage struct {
 	Items []Run `json:"items"`
 
+	// MedianDurationMs Median duration across all runs of this job with both events. Omitted without samples.
+	MedianDurationMs *float64 `json:"median_duration_ms,omitempty"`
+
 	// NextCursor Cursor for the next page; `null` on the last page.
 	NextCursor *string `json:"next_cursor"`
 }

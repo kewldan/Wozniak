@@ -59,3 +59,13 @@ func (q *Queries) PanelRun(ctx context.Context, id uuid.UUID) (Run, error) {
 	}
 	return run, err
 }
+
+// MedianDuration uses the same complete runs that expose duration_ms in the panel.
+func (q *Queries) MedianDuration(ctx context.Context, jobID string) (*float64, error) {
+	var median *float64
+	err := q.db.QueryRow(ctx, `
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY reported_duration_ms)
+FROM runs
+WHERE job_id = $1 AND start_received_at IS NOT NULL AND finish_received_at IS NOT NULL`, jobID).Scan(&median)
+	return median, err
+}

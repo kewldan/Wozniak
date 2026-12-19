@@ -50,6 +50,10 @@ func (f *fakePanel) ListRunsByJob(ctx context.Context, arg store.ListRunsByJobPa
 	return f.runs, f.runsErr
 }
 
+func (f *fakePanel) MedianDuration(context.Context, string) (*float64, error) {
+	return nil, nil
+}
+
 func servePanel(t *testing.T, panel PanelReader, target string) *httptest.ResponseRecorder {
 	t.Helper()
 
