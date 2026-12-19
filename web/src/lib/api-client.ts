@@ -6,7 +6,7 @@ export const apiMode =
   process.env.NEXT_PUBLIC_API_MODE === "real" ? "real" : "mock";
 const useMocks = apiMode === "mock";
 const jobsPath = "/api/v1/jobs";
-const runsPageSize = 10;
+const defaultRunsPageSize = 10;
 const requestTimeout = 8_000;
 
 type ErrorCode = Schemas["ErrorCode"];
@@ -63,6 +63,7 @@ export async function getJob(jobId: string): Promise<Schemas["Job"]> {
 export async function getJobRuns(
   jobId: string,
   cursor: string | null,
+  runsPageSize = defaultRunsPageSize,
 ): Promise<Schemas["RunPage"]> {
   if (!useMocks) {
     const path = `${jobsPath}/${encodeURIComponent(jobId)}/runs`;
