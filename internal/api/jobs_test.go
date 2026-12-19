@@ -425,3 +425,47 @@ func TestListRunsHost(t *testing.T) {
 		t.Errorf("items[1].host = %v, want null", page.Items[1].Host)
 	}
 }
+
+func TestRunHostFallbackWithoutStartHost(t *testing.T) {
+	startedAt := time.Date(2026, 11, 20, 10, 3, 0, 0, time.UTC)
+	finishedAt := startedAt.Add(time.Minute)
+	finishHost := "vm-02"
+	job := testJob()
+
+	run := store.Run{
+		RunID:              uuid.MustParse("019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61"),
+		JobID:              job.ID,
+		FirstSeenAt:        startedAt,
+		StartReceivedAt:    &startedAt,
+		StartOccurredAt:    &startedAt,
+		FinishReceivedAt:   &finishedAt,
+		FinishOccurredAt:   &finishedAt,
+		FinishHost:         &finishHost,
+		ExitCode:           ptr(int16(0)),
+		ReportedDurationMs: ptr(int64(60000)),
+	}
+
+	rec := servePanel(t, &fakePanel{run: run, job: job}, "/api/v1/runs/019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	var detail apigen.RunDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if detail.Host == nil || *detail.Host != finishHost {
+		t.Errorf("host = %v, want %q", detail.Host, finishHost)
+	}
+	if detail.StartHost != nil {
+		t.Errorf("start_host = %v, want null", detail.StartHost)
+	}
+	if detail.FinishHost == nil || *detail.FinishHost != finishHost {
+		t.Errorf("finish_host = %v, want %q", detail.FinishHost, finishHost)
+	}
+	if detail.Start == nil {
+		t.Error("start = nil, want the start event without a host")
+	} else if detail.Start.Host != nil {
+		t.Errorf("start.host = %v, want null", detail.Start.Host)
+	}
+}
