@@ -268,6 +268,20 @@ func eventBodyWithHost(kind string, runID uuid.UUID, host string, occurredAt tim
 	)
 }
 
+func eventBodyNoHost(kind string, runID uuid.UUID, occurredAt time.Time, exitCode, durationMs int) string {
+	if kind == "start" {
+		return fmt.Sprintf(
+			`{"type":"start","job_id":%q,"run_id":%q,"occurred_at":%q}`,
+			testJobID, runID, occurredAt.Format(time.RFC3339Nano),
+		)
+	}
+
+	return fmt.Sprintf(
+		`{"type":"finish","job_id":%q,"run_id":%q,"occurred_at":%q,"exit_code":%d,"duration_ms":%d}`,
+		testJobID, runID, occurredAt.Format(time.RFC3339Nano), exitCode, durationMs,
+	)
+}
+
 func TestReadAPIHost(t *testing.T) {
 	pool := openPool(t, testJobs())
 	handler := handlerOf(pool)
@@ -336,6 +350,33 @@ func TestReadAPIHost(t *testing.T) {
 	}
 	if orphan.StartHost != nil {
 		t.Errorf("start_host = %v, want null", orphan.StartHost)
+	}
+	startWithoutHost := uuid.Must(uuid.NewV7())
+	if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBodyNoHost("start", startWithoutHost, now.Add(-time.Minute), 0, 0)); rec.Code != http.StatusCreated {
+		t.Fatalf("start-without-host status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBodyWithHost("finish", startWithoutHost, "vm-04", now, 0, 1000)); rec.Code != http.StatusCreated {
+		t.Fatalf("finish status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	rec = request(t, handler, http.MethodGet, "/api/v1/runs/"+startWithoutHost.String(), "")
+	var fallback apigen.RunDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &fallback); err != nil {
+		t.Fatalf("decode run without start host: %v", err)
+	}
+	if fallback.Host == nil || *fallback.Host != "vm-04" {
+		t.Errorf("host = %v, want vm-04", fallback.Host)
+	}
+	if fallback.StartHost != nil {
+		t.Errorf("start_host = %v, want null", fallback.StartHost)
+	}
+	if fallback.FinishHost == nil || *fallback.FinishHost != "vm-04" {
+		t.Errorf("finish_host = %v, want vm-04", fallback.FinishHost)
+	}
+	if fallback.Start == nil {
+		t.Error("start = nil, want the start event")
+	} else if fallback.Start.Host != nil {
+		t.Errorf("start.host = %v, want null", fallback.Start.Host)
 	}
 }
 
