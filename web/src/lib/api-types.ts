@@ -411,6 +411,11 @@ export interface components {
              */
             state_since: string;
             /**
+             * Format: double
+             * @description Percentage of finishes received in the last 168 hours with exit code zero. Omitted without finishes.
+             */
+            weekly_success_percent?: number;
+            /**
              * Format: date-time
              * @description Server time when monitoring of this job was enabled. Deadlines of
              *     a job without runs are counted from here.

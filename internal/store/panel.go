@@ -11,8 +11,9 @@ import (
 )
 
 type JobView struct {
-	Status  JobStatus
-	LastRun *Run
+	Status               JobStatus
+	LastRun              *Run
+	WeeklySuccessPercent *float64
 }
 
 func (q *Queries) JobViews(ctx context.Context, now time.Time) ([]JobView, error) {
@@ -31,9 +32,20 @@ func (q *Queries) JobViews(ctx context.Context, now time.Time) ([]JobView, error
 		byJob[run.JobID] = run
 	}
 
+	rates, err := q.WeeklySuccessRates(ctx, WeeklySuccessRatesParams{
+		RangeFrom: now.Add(-7 * 24 * time.Hour), RangeTo: now,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("weekly success rates: %w", err)
+	}
+	weekly := make(map[string]*float64, len(rates))
+	for _, rate := range rates {
+		weekly[rate.JobID] = &rate.Percent
+	}
+
 	views := make([]JobView, 0, len(statuses))
 	for _, status := range statuses {
-		view := JobView{Status: status}
+		view := JobView{Status: status, WeeklySuccessPercent: weekly[status.Job.ID]}
 		if run, ok := byJob[status.Job.ID]; ok {
 			last := run
 			view.LastRun = &last
