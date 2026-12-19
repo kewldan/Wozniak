@@ -168,7 +168,7 @@ func TestReadAPIPagination(t *testing.T) {
 		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("start", runID, now.Add(-time.Minute), 0, 0)); rec.Code != http.StatusCreated {
 			t.Fatalf("start status = %d, body = %s", rec.Code, rec.Body)
 		}
-		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("finish", runID, now, 0, 1000)); rec.Code != http.StatusCreated {
+		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("finish", runID, now, 0, 1000+i)); rec.Code != http.StatusCreated {
 			t.Fatalf("finish status = %d, body = %s", rec.Code, rec.Body)
 		}
 	}
@@ -190,6 +190,11 @@ func TestReadAPIPagination(t *testing.T) {
 		t.Fatalf("second page status = %d, body = %s", rec.Code, rec.Body)
 	}
 	second := decodeBody[apigen.RunPage](t, rec)
+	for _, page := range []apigen.RunPage{first, second} {
+		if page.MedianDurationMs == nil || *page.MedianDurationMs != 1001 {
+			t.Errorf("expected full-history median of 1001 ms, got %+v", page)
+		}
+	}
 	if len(second.Items) != 1 {
 		t.Fatalf("second page items = %d, want 1", len(second.Items))
 	}
