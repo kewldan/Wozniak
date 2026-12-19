@@ -18,6 +18,7 @@ import {
   formatRunDuration,
   formatTime,
 } from "@/lib/format-monitoring";
+import { historyCsv } from "@/lib/history-csv";
 
 export function JobDetails({ jobId }: { jobId: string }) {
   const { data: job, error, isLoading, mutate } = useJob(jobId);
@@ -109,7 +110,10 @@ function RunHistory({
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">История запусков</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">История запусков</h2>
+        {data && data.items.length > 0 && <ExportHistory jobId={jobId} />}
+      </div>
       {isLoading && !error && <PageMessage>Загрузка истории…</PageMessage>}
       {error && !hasJobError && (
         <RequestError
@@ -272,5 +276,40 @@ function RunHistory({
         </nav>
       )}
     </section>
+  );
+}
+
+function ExportHistory({ jobId }: { jobId: string }) {
+  const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+  async function download() {
+    setState("loading");
+    try {
+      const file = await historyCsv(jobId);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(file);
+      link.download = `runs-${jobId}.csv`;
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      link.click();
+      setState("idle");
+    } catch {
+      setState("error");
+    }
+  }
+  return (
+    <div>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={state === "loading"}
+        onClick={download}
+      >
+        {state === "loading" ? "Готовим CSV…" : "Скачать всю историю (CSV)"}
+      </Button>
+      {state === "error" && (
+        <p role="alert" className="text-destructive text-sm">
+          Не удалось скачать историю. Повторите попытку.
+        </p>
+      )}
+    </div>
   );
 }
