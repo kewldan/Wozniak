@@ -168,7 +168,7 @@ func TestReadAPIPagination(t *testing.T) {
 		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("start", runID, now.Add(-time.Minute), 0, 0)); rec.Code != http.StatusCreated {
 			t.Fatalf("start status = %d, body = %s", rec.Code, rec.Body)
 		}
-		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("finish", runID, now, 0, 1000)); rec.Code != http.StatusCreated {
+		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("finish", runID, now, 0, 1000+i)); rec.Code != http.StatusCreated {
 			t.Fatalf("finish status = %d, body = %s", rec.Code, rec.Body)
 		}
 	}
@@ -190,6 +190,11 @@ func TestReadAPIPagination(t *testing.T) {
 		t.Fatalf("second page status = %d, body = %s", rec.Code, rec.Body)
 	}
 	second := decodeBody[apigen.RunPage](t, rec)
+	for _, page := range []apigen.RunPage{first, second} {
+		if page.MedianDurationMs == nil || *page.MedianDurationMs != 1001 {
+			t.Errorf("expected full-history median of 1001 ms, got %+v", page)
+		}
+	}
 	if len(second.Items) != 1 {
 		t.Fatalf("second page items = %d, want 1", len(second.Items))
 	}
@@ -331,5 +336,36 @@ func TestReadAPIHost(t *testing.T) {
 	}
 	if orphan.StartHost != nil {
 		t.Errorf("start_host = %v, want null", orphan.StartHost)
+	}
+}
+
+func TestWeeklySuccess(t *testing.T) {
+	pool := openPool(t, testJobs())
+	handler := handlerOf(pool)
+	read := func() *float64 {
+		rec := request(t, handler, http.MethodGet, "/api/v1/jobs/"+testJobID, "")
+		if rec.Code != http.StatusOK {
+			t.Fatal(rec.Body.String())
+		}
+		return decodeBody[apigen.Job](t, rec).WeeklySuccessPercent
+	}
+	if read() != nil {
+		t.Fatal("expected no percentage without finishes")
+	}
+	for _, code := range []int{1, 0} {
+		id := uuid.Must(uuid.NewV7())
+		for _, kind := range []string{"start", "finish"} {
+			rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody(kind, id, time.Now().UTC(), code, 1000))
+			if rec.Code != http.StatusCreated {
+				t.Fatal(rec.Body.String())
+			}
+		}
+	}
+	if rate := read(); rate == nil || *rate != 50 {
+		t.Fatal("expected one success out of two finishes")
+	}
+	rates, err := store.New(pool).WeeklySuccessRates(t.Context(), store.WeeklySuccessRatesParams{RangeFrom: time.Now().Add(time.Hour), RangeTo: time.Now().Add(8 * 24 * time.Hour)})
+	if err != nil || len(rates) != 0 {
+		t.Fatalf("future window: %v, %v", rates, err)
 	}
 }

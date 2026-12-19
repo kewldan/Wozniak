@@ -102,6 +102,15 @@ export default function Home() {
                         <div className="text-muted-foreground mt-1 font-mono text-xs">
                           {job.id}
                         </div>
+                        <div className="text-muted-foreground mt-1 text-xs tabular-nums">
+                          Успешно за 7 дней ·{" "}
+                          {job.weekly_success_percent === undefined
+                            ? "—"
+                            : `${job.weekly_success_percent.toLocaleString(
+                                "ru-RU",
+                                { maximumFractionDigits: 1 },
+                              )} %`}
+                        </div>
                       </th>
                       <td role="cell" data-full-width className="px-5 py-3.5">
                         <MobileColumnLabel>Статус</MobileColumnLabel>

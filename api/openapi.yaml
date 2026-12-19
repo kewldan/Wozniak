@@ -1047,6 +1047,12 @@ components:
           type: string
           format: date-time
           description: Server time when the job entered the current state.
+        weekly_success_percent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: Percentage of finishes received in the last 168 hours with exit code zero. Omitted without finishes.
         monitoring_since:
           type: string
           format: date-time
@@ -1214,6 +1220,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Run'
+        median_duration_ms:
+          type: number
+          format: double
+          minimum: 0
+          description: Median duration across all runs of this job with both events. Omitted without samples.
         next_cursor:
           type: [string, 'null']
           description: Cursor for the next page; `null` on the last page.

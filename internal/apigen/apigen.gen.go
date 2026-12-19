@@ -545,6 +545,9 @@ type Job struct {
 
 	// StateSince Server time when the job entered the current state.
 	StateSince time.Time `json:"state_since"`
+
+	// WeeklySuccessPercent Percentage of finishes received in the last 168 hours with exit code zero. Omitted without finishes.
+	WeeklySuccessPercent *float64 `json:"weekly_success_percent,omitempty"`
 }
 
 // JobId Permanent job ID from the server configuration. Matches the systemd
@@ -844,6 +847,9 @@ type RunMetrics struct {
 // RunPage defines model for RunPage.
 type RunPage struct {
 	Items []Run `json:"items"`
+
+	// MedianDurationMs Median duration across all runs of this job with both events. Omitted without samples.
+	MedianDurationMs *float64 `json:"median_duration_ms,omitempty"`
 
 	// NextCursor Cursor for the next page; `null` on the last page.
 	NextCursor *string `json:"next_cursor"`

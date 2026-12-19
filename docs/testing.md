@@ -69,3 +69,38 @@ are checked by hand: `systemctl stop jobrun@demo-success.timer` turns the job
 - In the Linux workspace, ran `jobrun demo-success -- sleep 6`. The run
   metrics endpoint returned a sample at 5001 ms and the job trend included
   CPU time, average CPU and peak RSS. Timing and memory vary by host.
+
+## Verify Telegram delivery on a phone
+
+Use a demo Compose stack with the example jobs, no active timers for
+`demo-failure`, and a private test chat. Other overdue jobs may also send
+alerts. Follow [Telegram setup](configuration.md#telegram-alerts) first.
+From the repository root, prepare the wrapper and establish a healthy
+baseline (this may itself send a recovery if the job was already failing).
+
+```sh
+docker compose up -d --force-recreate server
+make build
+export WOZNIAK_URL=http://localhost:8080
+export WOZNIAK_TOKEN="$(sed -n 's/^WOZNIAK_TOKEN=//p' .env)"
+bin/jobrun demo-failure -- true
+```
+
+Wait for the panel to show success and any previous alerts to arrive.
+Complete the following steps within the six-minute start deadline.
+Check only messages for `demo-failure`.
+
+1. Run `bin/jobrun demo-failure -- examples/jobs/demo-failure`. Exit code
+   3 is expected. Check for one «Ошибка выполнения задания» on the phone.
+2. Run `docker compose restart server`, wait for the panel to reconnect,
+   then repeat the failing command. Verify a new failed run in the history
+   and no second failure message.
+3. Run `bin/jobrun demo-failure -- true`. Verify one «Задание восстановилось»
+   message. Repeat the successful command and check that the phone still
+   shows exactly one failure and one recovery since the baseline.
+
+If history is missing a run, check the wrapper's stderr and the URL and
+token. If history is correct but the phone is silent, check
+`docker compose logs --since 10m server` for delivery errors. Record the
+two message times and the result of the restart check in the issue.
+Keep tokens and chat identifiers out of the report.

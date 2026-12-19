@@ -273,6 +273,20 @@ export const mockRuns: Schemas["RunDetail"][] = [
   backupWithoutStart,
 ];
 
+const end = Date.parse(mockJobs.server_time);
+const start = end - 7 * 24 * 3600_000;
+for (const job of mockJobs.items) {
+  const finished = mockRuns.filter((run) => {
+    if (run.job_id !== job.id || !run.finished_at) return false;
+    const at = Date.parse(run.finished_at);
+    return at >= start && at < end;
+  });
+  if (finished.length)
+    job.weekly_success_percent =
+      (100 * finished.filter((run) => run.exit_code === 0).length) /
+      finished.length;
+}
+
 export const mockHosts: Schemas["HostList"] = {
   server_time: "2026-11-20T12:00:00.000Z",
   items: [

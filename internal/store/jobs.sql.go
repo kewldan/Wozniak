@@ -154,3 +154,41 @@ func (q *Queries) UpsertJob(ctx context.Context, arg UpsertJobParams) (Job, erro
 	)
 	return i, err
 }
+
+const weeklySuccessRates = `-- name: WeeklySuccessRates :many
+SELECT job_id, (100.0 * count(*) FILTER (WHERE exit_code = 0) / count(*))::double precision AS percent
+FROM runs
+WHERE finish_received_at >= $1::timestamptz
+  AND finish_received_at < $2::timestamptz
+GROUP BY job_id
+`
+
+type WeeklySuccessRatesParams struct {
+	RangeFrom time.Time `json:"range_from"`
+	RangeTo   time.Time `json:"range_to"`
+}
+
+type WeeklySuccessRatesRow struct {
+	JobID   string  `json:"job_id"`
+	Percent float64 `json:"percent"`
+}
+
+func (q *Queries) WeeklySuccessRates(ctx context.Context, arg WeeklySuccessRatesParams) ([]WeeklySuccessRatesRow, error) {
+	rows, err := q.db.Query(ctx, weeklySuccessRates, arg.RangeFrom, arg.RangeTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WeeklySuccessRatesRow
+	for rows.Next() {
+		var i WeeklySuccessRatesRow
+		if err := rows.Scan(&i.JobID, &i.Percent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

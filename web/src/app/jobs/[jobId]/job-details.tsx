@@ -227,6 +227,17 @@ function RunHistory({
                   >
                     <MobileColumnLabel>Длительность</MobileColumnLabel>
                     {formatRunDuration(run)}
+                    {run.duration_ms !== null &&
+                      data.median_duration_ms !== undefined &&
+                      data.median_duration_ms > 0 &&
+                      run.duration_ms >= 3 * data.median_duration_ms && (
+                        <div
+                          className="mt-1"
+                          title="Длительность не менее чем втрое превышает медиану задания"
+                        >
+                          <LateMark>Аномально долго</LateMark>
+                        </div>
+                      )}
                   </td>
                   <td role="cell" className="px-5 py-4 tabular-nums">
                     <MobileColumnLabel>Код выхода</MobileColumnLabel>

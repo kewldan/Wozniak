@@ -411,6 +411,11 @@ export interface components {
              */
             state_since: string;
             /**
+             * Format: double
+             * @description Percentage of finishes received in the last 168 hours with exit code zero. Omitted without finishes.
+             */
+            weekly_success_percent?: number;
+            /**
              * Format: date-time
              * @description Server time when monitoring of this job was enabled. Deadlines of
              *     a job without runs are counted from here.
@@ -516,6 +521,11 @@ export interface components {
         };
         RunPage: {
             items: components["schemas"]["Run"][];
+            /**
+             * Format: double
+             * @description Median duration across all runs of this job with both events. Omitted without samples.
+             */
+            median_duration_ms?: number;
             /** @description Cursor for the next page; `null` on the last page. */
             next_cursor: string | null;
         };

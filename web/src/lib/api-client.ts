@@ -81,8 +81,19 @@ export async function getJobRuns(
   if (cursor !== null && offset === 0) {
     throw new ApiError(400, "invalid_cursor");
   }
+  const durations = runs
+    .map((run) => run.duration_ms)
+    .filter((value) => value !== null)
+    .sort((a, b) => a - b);
+  const mid = Math.floor(durations.length / 2);
   const page = runs.slice(offset, offset + runsPageSize);
   return {
+    median_duration_ms:
+      durations.length % 2
+        ? durations[mid]
+        : durations.length
+          ? (durations[mid - 1] + durations[mid]) / 2
+          : undefined,
     items: page.map(({ start, finish, ...run }) => run),
     next_cursor:
       offset + page.length < runs.length ? (page.at(-1)?.run_id ?? null) : null,
