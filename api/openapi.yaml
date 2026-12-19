@@ -1214,6 +1214,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Run'
+        median_duration_ms:
+          type: number
+          format: double
+          minimum: 0
+          description: Median duration across all runs of this job with both events. Omitted without samples.
         next_cursor:
           type: [string, 'null']
           description: Cursor for the next page; `null` on the last page.

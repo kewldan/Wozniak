@@ -516,6 +516,11 @@ export interface components {
         };
         RunPage: {
             items: components["schemas"]["Run"][];
+            /**
+             * Format: double
+             * @description Median duration across all runs of this job with both events. Omitted without samples.
+             */
+            median_duration_ms?: number;
             /** @description Cursor for the next page; `null` on the last page. */
             next_cursor: string | null;
         };

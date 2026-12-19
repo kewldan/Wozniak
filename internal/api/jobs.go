@@ -26,6 +26,7 @@ type PanelReader interface {
 	JobViews(ctx context.Context, now time.Time) ([]store.JobView, error)
 	PanelJob(ctx context.Context, id string) (store.Job, error)
 	PanelRun(ctx context.Context, id uuid.UUID) (store.Run, error)
+	MedianDuration(ctx context.Context, jobID string) (*float64, error)
 	ListRunsByJob(ctx context.Context, arg store.ListRunsByJobParams) ([]store.Run, error)
 }
 
@@ -129,7 +130,12 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		items = append(items, runToAPI(run, settings, now))
 	}
 
-	writeJSON(w, http.StatusOK, apigen.RunPage{Items: items, NextCursor: next})
+	median, err := s.panel.MedianDuration(r.Context(), id)
+	if err != nil {
+		internalError(w, "get median duration", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, apigen.RunPage{Items: items, NextCursor: next, MedianDurationMs: median})
 }
 
 func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
