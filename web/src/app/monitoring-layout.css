@@ -254,11 +254,27 @@
   .state[data-state="succeeded"] {
     color: var(--link);
   }
-  .state[data-state="failed"] {
-    color: var(--destructive);
+  [data-state="failed"] {
+    --issue-color: var(--failure);
   }
-  .state[data-state$="overdue"] {
+  [data-state$="overdue"] {
+    --issue-color: var(--warning);
+  }
+  :is(.state, .deadline-note, .sheet small, .table-heading span)[data-state]:is(
+    [data-state="failed"],
+    [data-state$="overdue"]
+  ) {
+    color: var(--issue-color);
+  }
+  .late-mark {
     color: var(--warning);
+  }
+  :is(.journal-row, .sheet tr):is(
+    [data-state="failed"],
+    [data-state$="overdue"]
+  ) {
+    box-shadow: inset 2px 0
+      color-mix(in oklch, var(--issue-color) 45%, transparent);
   }
   .state[data-state="pending"] {
     color: var(--muted-foreground);

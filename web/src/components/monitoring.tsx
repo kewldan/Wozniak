@@ -42,11 +42,7 @@ export function isLateFinish(
 }
 
 export function LateMark({ children }: { children: ReactNode }) {
-  return (
-    <span className="text-xs text-amber-900 dark:text-amber-200">
-      {children}
-    </span>
-  );
+  return <span className="late-mark text-xs">{children}</span>;
 }
 
 export function PageMessage({

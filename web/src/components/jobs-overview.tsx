@@ -114,6 +114,7 @@ export function JobsOverview() {
                     type="button"
                     className="journal-row"
                     key={job.id}
+                    data-state={job.state}
                     aria-pressed={current === job}
                     onClick={() => {
                       setSelected(job.id);

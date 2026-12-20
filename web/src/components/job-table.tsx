@@ -46,8 +46,14 @@ export function JobTable({
         <div>
           <h1>Все задачи</h1>
           <p aria-live="polite">
-            Показано {shown.length} из {jobs.length} · Просрочек {overdue} ·
-            Ошибок {failures}
+            Показано {shown.length} из {jobs.length} ·{" "}
+            <span data-state={overdue > 0 ? "start_overdue" : undefined}>
+              Просрочек {overdue}
+            </span>{" "}
+            ·{" "}
+            <span data-state={failures > 0 ? "failed" : undefined}>
+              Ошибок {failures}
+            </span>
           </p>
         </div>
         {search}
@@ -122,9 +128,14 @@ export function JobTable({
                 open = expanded === j.id,
                 url = `/jobs/${encodeURIComponent(j.id)}`;
               const started = r?.started_at ?? r?.finished_at;
+              const deadlinePassed = Date.parse(limit.at) < Date.parse(now);
               return (
                 <Fragment key={j.id}>
-                  <tr role="row" className={open ? "selected" : undefined}>
+                  <tr
+                    role="row"
+                    className={open ? "selected" : undefined}
+                    data-state={j.state}
+                  >
                     <th role="rowheader" scope="row">
                       <div className="task-name">
                         <button
@@ -163,7 +174,9 @@ export function JobTable({
                           >
                             {shortTime(started, now)}
                           </time>
-                          <small>{statusAppearance[r.status].label}</small>
+                          <small data-state={r.status}>
+                            {statusAppearance[r.status].label}
+                          </small>
                           {isLateFinish(r) && (
                             <LateMark>Завершено с опозданием</LateMark>
                           )}
@@ -188,7 +201,12 @@ export function JobTable({
                         {" "}
                         · {limit.label.toLowerCase()}
                       </span>
-                      <small className="deadline-note">
+                      <small
+                        className="deadline-note"
+                        data-state={
+                          deadlinePassed ? "start_overdue" : undefined
+                        }
+                      >
                         {relative(limit.at, now)}
                       </small>
                     </td>
