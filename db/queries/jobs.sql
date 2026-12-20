@@ -26,3 +26,13 @@ SELECT * FROM jobs WHERE removed_at IS NULL ORDER BY id;
 
 -- name: GetJob :one
 SELECT * FROM jobs WHERE id = $1 AND removed_at IS NULL;
+
+-- name: GetJobForNotification :one
+SELECT * FROM jobs WHERE id = $1 AND removed_at IS NULL FOR NO KEY UPDATE;
+
+-- name: WeeklySuccessRates :many
+SELECT job_id, (100.0 * count(*) FILTER (WHERE exit_code = 0) / count(*))::double precision AS percent
+FROM runs
+WHERE finish_received_at >= sqlc.arg(range_from)::timestamptz
+  AND finish_received_at < sqlc.arg(range_to)::timestamptz
+GROUP BY job_id;

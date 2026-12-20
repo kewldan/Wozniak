@@ -201,10 +201,14 @@ func (s *Server) handleJobStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func statsRange(r *http.Request, now time.Time) (store.BucketSize, time.Time, time.Time, error) {
+	return metricsRange(r, now, defaultHourStatsSpan)
+}
+
+func metricsRange(r *http.Request, now time.Time, defaultHourSpan time.Duration) (store.BucketSize, time.Time, time.Time, error) {
 	query := r.URL.Query()
 
 	size := store.BucketHour
-	span, maxSpan := defaultHourStatsSpan, maxHourStatsSpan
+	span, maxSpan := defaultHourSpan, maxHourStatsSpan
 	switch query.Get("bucket") {
 	case "", "hour":
 	case "day":

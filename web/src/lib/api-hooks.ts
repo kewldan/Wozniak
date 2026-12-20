@@ -1,6 +1,7 @@
 import useSWR from "swr";
 import {
   ApiError,
+  getHostMetrics,
   getHosts,
   getJob,
   getJobRuns,
@@ -52,6 +53,14 @@ export function useRunMetrics(runId: string) {
 export function useJobTrend(jobId: string) {
   return useSWR(["job-trend", jobId], ([, id]) => getJobTrend(id), {
     ...options,
+    keepPreviousData: false,
+  });
+}
+
+export function useHostMetrics(host: string) {
+  return useSWR(["host-metrics", host], ([, name]) => getHostMetrics(name), {
+    ...options,
+    refreshInterval: 30_000,
     keepPreviousData: false,
   });
 }

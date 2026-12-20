@@ -6,7 +6,7 @@ export const apiMode =
   process.env.NEXT_PUBLIC_API_MODE === "real" ? "real" : "mock";
 const useMocks = apiMode === "mock";
 const jobsPath = "/api/v1/jobs";
-const runsPageSize = 10;
+const defaultRunsPageSize = 10;
 const jobTrendLimit = 50;
 const requestTimeout = 8_000;
 
@@ -64,6 +64,7 @@ export async function getJob(jobId: string): Promise<Schemas["Job"]> {
 export async function getJobRuns(
   jobId: string,
   cursor: string | null,
+  runsPageSize = defaultRunsPageSize,
 ): Promise<Schemas["RunPage"]> {
   if (!useMocks) {
     const path = `${jobsPath}/${encodeURIComponent(jobId)}/runs`;
@@ -81,8 +82,19 @@ export async function getJobRuns(
   if (cursor !== null && offset === 0) {
     throw new ApiError(400, "invalid_cursor");
   }
+  const durations = runs
+    .map((run) => run.duration_ms)
+    .filter((value) => value !== null)
+    .sort((a, b) => a - b);
+  const mid = Math.floor(durations.length / 2);
   const page = runs.slice(offset, offset + runsPageSize);
   return {
+    median_duration_ms:
+      durations.length % 2
+        ? durations[mid]
+        : durations.length
+          ? (durations[mid - 1] + durations[mid]) / 2
+          : undefined,
     items: page.map(({ start, finish, ...run }) => run),
     next_cursor:
       offset + page.length < runs.length ? (page.at(-1)?.run_id ?? null) : null,
@@ -156,4 +168,72 @@ export async function getJobTrend(jobId: string): Promise<Schemas["JobTrend"]> {
     .slice(-jobTrendLimit);
 
   return { job_id: jobId, items };
+}
+
+export async function getHostMetrics(
+  host: string,
+): Promise<Schemas["HostMetrics"]> {
+  if (!useMocks) {
+    return getJson(`/api/v1/hosts/${encodeURIComponent(host)}/metrics`);
+  }
+  const now = Date.now();
+  const hour = 60 * 60 * 1000;
+  const from = Math.floor((now - 24 * hour) / hour) * hour;
+  const to = Math.ceil(now / hour) * hour;
+  const iso = (at: number) => new Date(at).toISOString();
+  const gib = 1024 ** 3;
+  function samples(at: number, index: number): Schemas["HostMetricPoint"][] {
+    const variation = Math.sin(index / 2);
+    return [
+      {
+        at: iso(at),
+        metric: "uptime_seconds",
+        mount: null,
+        value: (48 + index) * 3600,
+      },
+      { at: iso(at), metric: "load1", mount: null, value: 0.6 + variation / 3 },
+      { at: iso(at), metric: "load5", mount: null, value: 0.5 + variation / 4 },
+      {
+        at: iso(at),
+        metric: "load15",
+        mount: null,
+        value: 0.4 + variation / 5,
+      },
+      {
+        at: iso(at),
+        metric: "memory_total_bytes",
+        mount: null,
+        value: 8 * gib,
+      },
+      {
+        at: iso(at),
+        metric: "memory_available_bytes",
+        mount: null,
+        value: (4 + variation / 2) * gib,
+      },
+      { at: iso(at), metric: "disk_total_bytes", mount: "/", value: 64 * gib },
+      {
+        at: iso(at),
+        metric: "disk_available_bytes",
+        mount: "/",
+        value: (32 - index / 16) * gib,
+      },
+    ];
+  }
+  const online = mockHosts.items.some(
+    (machine) => machine.name === host && machine.state === "online",
+  );
+  return {
+    host,
+    bucket: "hour",
+    from: iso(from),
+    to: iso(to),
+    stale: false,
+    latest: online ? samples(now, 24) : [],
+    items: online
+      ? Array.from({ length: (to - from) / hour }, (_, index) =>
+          samples(from + index * hour, index),
+        ).flat()
+      : [],
+  };
 }

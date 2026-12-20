@@ -267,6 +267,9 @@ paths:
                       duration_ms: 161495
                       exit_code: 0
                       message: null
+                      host: vm-01
+                      start_host: vm-01
+                      finish_host: vm-01
                   - id: report-export
                     name: Hourly report export
                     state: start_overdue
@@ -289,6 +292,9 @@ paths:
                       duration_ms: 3180
                       exit_code: 1
                       message: null
+                      host: vm-01
+                      start_host: vm-01
+                      finish_host: vm-01
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -329,6 +335,9 @@ paths:
                   duration_ms: null
                   exit_code: null
                   message: null
+                  host: vm-01
+                  start_host: vm-01
+                  finish_host: null
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -379,6 +388,9 @@ paths:
                     duration_ms: 161495
                     exit_code: 0
                     message: null
+                    host: vm-01
+                    start_host: vm-01
+                    finish_host: vm-01
                   - run_id: 019a9c8a-2b11-7f05-8d3a-c1e47b90f2d8
                     job_id: nightly-backup
                     status: succeeded
@@ -389,6 +401,9 @@ paths:
                     duration_ms: 2471790
                     exit_code: 0
                     message: null
+                    host: vm-01
+                    start_host: vm-01
+                    finish_host: vm-01
                   - run_id: 019a9763-5e2c-7a90-b4f1-08d2e6c3a7b4
                     job_id: nightly-backup
                     status: finish_overdue
@@ -399,6 +414,35 @@ paths:
                     duration_ms: null
                     exit_code: null
                     message: null
+                    host: vm-01
+                    start_host: vm-01
+                    finish_host: null
+                  - run_id: 019a9700-0000-7000-8000-000000000010
+                    job_id: nightly-backup
+                    status: succeeded
+                    late: false
+                    started_at: null
+                    finished_at: '2026-11-09T03:02:00.000Z'
+                    finish_due_at: null
+                    duration_ms: null
+                    exit_code: 0
+                    message: Backup finished
+                    host: vm-02
+                    start_host: null
+                    finish_host: vm-02
+                  - run_id: 019a9700-0000-7000-8000-000000000011
+                    job_id: nightly-backup
+                    status: succeeded
+                    late: false
+                    started_at: '2026-11-08T03:00:00.000Z'
+                    finished_at: '2026-11-08T03:01:00.000Z'
+                    finish_due_at: '2026-11-08T03:30:00.000Z'
+                    duration_ms: 60000
+                    exit_code: 0
+                    message: null
+                    host: null
+                    start_host: null
+                    finish_host: null
                 next_cursor: eyJ0IjoiMjAyNi0xMS0xOFQwMzowMDowMC41MDVaIn0
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -436,6 +480,9 @@ paths:
                 duration_ms: 2471790
                 exit_code: 0
                 message: null
+                host: vm-01
+                start_host: vm-01
+                finish_host: vm-01
                 start:
                   occurred_at: '2026-11-19T03:00:00.402Z'
                   received_at: '2026-11-19T03:00:00.480Z'
@@ -672,6 +719,48 @@ paths:
                 agent_version: v1.0.0
                 agent_started_at: '2026-12-10T09:14:05.000Z'
                 error: connection refused
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/hosts/{host}/metrics:
+    get:
+      tags: [hosts]
+      operationId: getHostMetrics
+      summary: Get the latest machine metrics and bucketed history
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/HostName'
+        - name: bucket
+          in: query
+          schema:
+            $ref: '#/components/schemas/StatsBucketSize'
+          description: Aggregation bucket. Defaults to hour.
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Start of the range. Defaults to 24 hours before to for hourly buckets.
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: End of the range. Defaults to the current time.
+      responses:
+        '200':
+          description: The latest scrape and averages for the requested range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostMetrics'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -958,6 +1047,12 @@ components:
           type: string
           format: date-time
           description: Server time when the job entered the current state.
+        weekly_success_percent:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: Percentage of finishes received in the last 168 hours with exit code zero. Omitted without finishes.
         monitoring_since:
           type: string
           format: date-time
@@ -1004,6 +1099,9 @@ components:
         - duration_ms
         - exit_code
         - message
+        - host
+        - start_host
+        - finish_host
       properties:
         run_id:
           $ref: '#/components/schemas/RunId'
@@ -1048,6 +1146,24 @@ components:
           description: |
             `message` of the finish event, otherwise of the start event;
             `null` if neither has one.
+        host:
+          type: [string, 'null']
+          maxLength: 253
+          description: |
+            Machine that ran the job: `start_host`, or `finish_host` when
+            `start_host` is `null`; `null` if neither event has a host.
+        start_host:
+          type: [string, 'null']
+          maxLength: 253
+          description: |
+            Host from the start event; `null` if the start was lost or the
+            event itself has no host.
+        finish_host:
+          type: [string, 'null']
+          maxLength: 253
+          description: |
+            Host from the finish event; `null` while unfinished or if the
+            event itself has no host.
 
     EventInfo:
       type: object
@@ -1104,6 +1220,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Run'
+        median_duration_ms:
+          type: number
+          format: double
+          minimum: 0
+          description: Median duration across all runs of this job with both events. Omitted without samples.
         next_cursor:
           type: [string, 'null']
           description: Cursor for the next page; `null` on the last page.
@@ -1346,6 +1467,52 @@ components:
             Short reason of the latest failed poll, for example
             `connection refused` or `no answer within 3 s`; `null` when the
             latest poll succeeded.
+
+    HostMetrics:
+      type: object
+      required: [host, bucket, from, to, latest, items, stale]
+      properties:
+        host:
+          $ref: '#/components/schemas/HostName'
+        bucket:
+          $ref: '#/components/schemas/StatsBucketSize'
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        stale:
+          type: boolean
+          description: A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet.
+        latest:
+          type: array
+          description: Latest available scrape regardless of the requested range.
+          items:
+            $ref: '#/components/schemas/HostMetricPoint'
+        items:
+          type: array
+          description: Averages by bucket and series, ordered by time. Missing series have no points.
+          items:
+            $ref: '#/components/schemas/HostMetricPoint'
+
+    HostMetricPoint:
+      type: object
+      required: [at, metric, mount, value]
+      properties:
+        at:
+          type: string
+          format: date-time
+        metric:
+          type: string
+          enum: [uptime_seconds, load1, load5, load15, memory_total_bytes, memory_available_bytes, disk_total_bytes, disk_available_bytes]
+        mount:
+          type: [string, 'null']
+          description: Configured filesystem path for disk metrics.
+        value:
+          type: number
+          format: double
+          minimum: 0
 
     HostList:
       type: object

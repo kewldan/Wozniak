@@ -1,5 +1,6 @@
 "use client";
 
+import { HostMetrics } from "@/components/host-metrics";
 import { RequestError } from "@/components/monitoring";
 import { useHosts } from "@/lib/api-hooks";
 import type { components } from "@/lib/api-types";
@@ -121,6 +122,7 @@ function HostCard({ host, serverTime }: { host: Host; serverTime: string }) {
           </>
         )}
       </dl>
+      <HostMetrics name={host.name} />
     </li>
   );
 }

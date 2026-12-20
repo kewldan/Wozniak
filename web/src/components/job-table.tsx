@@ -149,6 +149,17 @@ export function JobTable({
                         <Link href={url}>
                           {j.name}
                           <small>{j.id}</small>
+                          <small>
+                            Успешно за 7 дней ·{" "}
+                            {j.weekly_success_percent === undefined
+                              ? "—"
+                              : `${j.weekly_success_percent.toLocaleString(
+                                  "ru-RU",
+                                  {
+                                    maximumFractionDigits: 1,
+                                  },
+                                )} %`}
+                          </small>
                         </Link>
                       </div>
                     </th>

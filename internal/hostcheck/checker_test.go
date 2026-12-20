@@ -9,6 +9,7 @@ import (
 	"github.com/kewldan/Wozniak/internal/agentapi"
 	"github.com/kewldan/Wozniak/internal/apigen"
 	"github.com/kewldan/Wozniak/internal/config"
+	"github.com/kewldan/Wozniak/internal/hostmetrics"
 	"github.com/kewldan/Wozniak/internal/store"
 )
 
@@ -27,6 +28,10 @@ func (f *fakeStore) RecordHostCheck(_ context.Context, arg store.RecordHostCheck
 		return errors.New("database is down")
 	}
 	f.records = append(f.records, arg)
+	return nil
+}
+
+func (f *fakeStore) RecordHostSamples(context.Context, string, time.Time, []hostmetrics.Sample) error {
 	return nil
 }
 

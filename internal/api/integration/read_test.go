@@ -168,7 +168,7 @@ func TestReadAPIPagination(t *testing.T) {
 		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("start", runID, now.Add(-time.Minute), 0, 0)); rec.Code != http.StatusCreated {
 			t.Fatalf("start status = %d, body = %s", rec.Code, rec.Body)
 		}
-		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("finish", runID, now, 0, 1000)); rec.Code != http.StatusCreated {
+		if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody("finish", runID, now, 0, 1000+i)); rec.Code != http.StatusCreated {
 			t.Fatalf("finish status = %d, body = %s", rec.Code, rec.Body)
 		}
 	}
@@ -190,6 +190,11 @@ func TestReadAPIPagination(t *testing.T) {
 		t.Fatalf("second page status = %d, body = %s", rec.Code, rec.Body)
 	}
 	second := decodeBody[apigen.RunPage](t, rec)
+	for _, page := range []apigen.RunPage{first, second} {
+		if page.MedianDurationMs == nil || *page.MedianDurationMs != 1001 {
+			t.Errorf("expected full-history median of 1001 ms, got %+v", page)
+		}
+	}
 	if len(second.Items) != 1 {
 		t.Fatalf("second page items = %d, want 1", len(second.Items))
 	}
@@ -246,5 +251,162 @@ func TestReadAPINotFound(t *testing.T) {
 	}
 	if rec := request(t, handler, http.MethodGet, "/api/v1/jobs", ""); rec.Code != http.StatusOK {
 		t.Errorf("empty jobs status = %d, want 200", rec.Code)
+	}
+}
+
+func eventBodyWithHost(kind string, runID uuid.UUID, host string, occurredAt time.Time, exitCode, durationMs int) string {
+	if kind == "start" {
+		return fmt.Sprintf(
+			`{"type":"start","job_id":%q,"run_id":%q,"occurred_at":%q,"host":%q}`,
+			testJobID, runID, occurredAt.Format(time.RFC3339Nano), host,
+		)
+	}
+
+	return fmt.Sprintf(
+		`{"type":"finish","job_id":%q,"run_id":%q,"occurred_at":%q,"host":%q,"exit_code":%d,"duration_ms":%d}`,
+		testJobID, runID, occurredAt.Format(time.RFC3339Nano), host, exitCode, durationMs,
+	)
+}
+
+func eventBodyNoHost(kind string, runID uuid.UUID, occurredAt time.Time, exitCode, durationMs int) string {
+	if kind == "start" {
+		return fmt.Sprintf(
+			`{"type":"start","job_id":%q,"run_id":%q,"occurred_at":%q}`,
+			testJobID, runID, occurredAt.Format(time.RFC3339Nano),
+		)
+	}
+
+	return fmt.Sprintf(
+		`{"type":"finish","job_id":%q,"run_id":%q,"occurred_at":%q,"exit_code":%d,"duration_ms":%d}`,
+		testJobID, runID, occurredAt.Format(time.RFC3339Nano), exitCode, durationMs,
+	)
+}
+
+func TestReadAPIHost(t *testing.T) {
+	pool := openPool(t, testJobs())
+	handler := handlerOf(pool)
+
+	runID := uuid.Must(uuid.NewV7())
+	now := time.Now().UTC()
+
+	if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBodyWithHost("start", runID, "vm-01", now.Add(-time.Minute), 0, 0)); rec.Code != http.StatusCreated {
+		t.Fatalf("start status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBodyWithHost("finish", runID, "vm-02", now, 0, 1000)); rec.Code != http.StatusCreated {
+		t.Fatalf("finish status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	rec := request(t, handler, http.MethodGet, "/api/v1/jobs", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("jobs status = %d, body = %s", rec.Code, rec.Body)
+	}
+	var list apigen.JobList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode jobs: %v", err)
+	}
+	if len(list.Items) != 1 || list.Items[0].LastRun == nil {
+		t.Fatalf("jobs = %s", rec.Body)
+	}
+	if h := list.Items[0].LastRun.Host; h == nil || *h != "vm-01" {
+		t.Errorf("last_run.host = %v, want vm-01", h)
+	}
+	if h := list.Items[0].LastRun.FinishHost; h == nil || *h != "vm-02" {
+		t.Errorf("last_run.finish_host = %v, want vm-02", h)
+	}
+
+	rec = request(t, handler, http.MethodGet, "/api/v1/jobs/"+testJobID+"/runs?limit=10", "")
+	var page apigen.RunPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("decode runs: %v", err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Host == nil || *page.Items[0].Host != "vm-01" {
+		t.Errorf("runs host = %+v, want vm-01", page.Items)
+	}
+
+	rec = request(t, handler, http.MethodGet, "/api/v1/runs/"+runID.String(), "")
+	var detail apigen.RunDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatalf("decode run: %v", err)
+	}
+	if detail.Host == nil || *detail.Host != "vm-01" {
+		t.Errorf("host = %v, want vm-01", detail.Host)
+	}
+	if detail.StartHost == nil || *detail.StartHost != "vm-01" {
+		t.Errorf("start_host = %v, want vm-01", detail.StartHost)
+	}
+
+	finishOnly := uuid.Must(uuid.NewV7())
+	if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBodyWithHost("finish", finishOnly, "vm-03", now, 0, 500)); rec.Code != http.StatusCreated {
+		t.Fatalf("finish-only status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	rec = request(t, handler, http.MethodGet, "/api/v1/runs/"+finishOnly.String(), "")
+	var orphan apigen.RunDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &orphan); err != nil {
+		t.Fatalf("decode finish-only run: %v", err)
+	}
+	if orphan.Host == nil || *orphan.Host != "vm-03" {
+		t.Errorf("host = %v, want vm-03", orphan.Host)
+	}
+	if orphan.StartHost != nil {
+		t.Errorf("start_host = %v, want null", orphan.StartHost)
+	}
+	startWithoutHost := uuid.Must(uuid.NewV7())
+	if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBodyNoHost("start", startWithoutHost, now.Add(-time.Minute), 0, 0)); rec.Code != http.StatusCreated {
+		t.Fatalf("start-without-host status = %d, body = %s", rec.Code, rec.Body)
+	}
+	if rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBodyWithHost("finish", startWithoutHost, "vm-04", now, 0, 1000)); rec.Code != http.StatusCreated {
+		t.Fatalf("finish status = %d, body = %s", rec.Code, rec.Body)
+	}
+
+	rec = request(t, handler, http.MethodGet, "/api/v1/runs/"+startWithoutHost.String(), "")
+	var fallback apigen.RunDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &fallback); err != nil {
+		t.Fatalf("decode run without start host: %v", err)
+	}
+	if fallback.Host == nil || *fallback.Host != "vm-04" {
+		t.Errorf("host = %v, want vm-04", fallback.Host)
+	}
+	if fallback.StartHost != nil {
+		t.Errorf("start_host = %v, want null", fallback.StartHost)
+	}
+	if fallback.FinishHost == nil || *fallback.FinishHost != "vm-04" {
+		t.Errorf("finish_host = %v, want vm-04", fallback.FinishHost)
+	}
+	if fallback.Start == nil {
+		t.Error("start = nil, want the start event")
+	} else if fallback.Start.Host != nil {
+		t.Errorf("start.host = %v, want null", fallback.Start.Host)
+	}
+}
+
+func TestWeeklySuccess(t *testing.T) {
+	pool := openPool(t, testJobs())
+	handler := handlerOf(pool)
+	read := func() *float64 {
+		rec := request(t, handler, http.MethodGet, "/api/v1/jobs/"+testJobID, "")
+		if rec.Code != http.StatusOK {
+			t.Fatal(rec.Body.String())
+		}
+		return decodeBody[apigen.Job](t, rec).WeeklySuccessPercent
+	}
+	if read() != nil {
+		t.Fatal("expected no percentage without finishes")
+	}
+	for _, code := range []int{1, 0} {
+		id := uuid.Must(uuid.NewV7())
+		for _, kind := range []string{"start", "finish"} {
+			rec := request(t, handler, http.MethodPost, "/api/v1/events", eventBody(kind, id, time.Now().UTC(), code, 1000))
+			if rec.Code != http.StatusCreated {
+				t.Fatal(rec.Body.String())
+			}
+		}
+	}
+	if rate := read(); rate == nil || *rate != 50 {
+		t.Fatal("expected one success out of two finishes")
+	}
+	rates, err := store.New(pool).WeeklySuccessRates(t.Context(), store.WeeklySuccessRatesParams{RangeFrom: time.Now().Add(time.Hour), RangeTo: time.Now().Add(8 * 24 * time.Hour)})
+	if err != nil || len(rates) != 0 {
+		t.Fatalf("future window: %v, %v", rates, err)
 	}
 }

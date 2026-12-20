@@ -213,6 +213,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hosts/{host}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the latest machine metrics and bucketed history */
+        get: operations["getHostMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -394,6 +411,11 @@ export interface components {
              */
             state_since: string;
             /**
+             * Format: double
+             * @description Percentage of finishes received in the last 168 hours with exit code zero. Omitted without finishes.
+             */
+            weekly_success_percent?: number;
+            /**
              * Format: date-time
              * @description Server time when monitoring of this job was enabled. Deadlines of
              *     a job without runs are counted from here.
@@ -454,6 +476,21 @@ export interface components {
              *     `null` if neither has one.
              */
             message: string | null;
+            /**
+             * @description Machine that ran the job: `start_host`, or `finish_host` when
+             *     `start_host` is `null`; `null` if neither event has a host.
+             */
+            host: string | null;
+            /**
+             * @description Host from the start event; `null` if the start was lost or the
+             *     event itself has no host.
+             */
+            start_host: string | null;
+            /**
+             * @description Host from the finish event; `null` while unfinished or if the
+             *     event itself has no host.
+             */
+            finish_host: string | null;
         };
         EventInfo: {
             /**
@@ -484,6 +521,11 @@ export interface components {
         };
         RunPage: {
             items: components["schemas"]["Run"][];
+            /**
+             * Format: double
+             * @description Median duration across all runs of this job with both events. Omitted without samples.
+             */
+            median_duration_ms?: number;
             /** @description Cursor for the next page; `null` on the last page. */
             next_cursor: string | null;
         };
@@ -617,6 +659,30 @@ export interface components {
              *     latest poll succeeded.
              */
             error: string | null;
+        };
+        HostMetrics: {
+            host: components["schemas"]["HostName"];
+            bucket: components["schemas"]["StatsBucketSize"];
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @description A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet. */
+            stale: boolean;
+            /** @description Latest available scrape regardless of the requested range. */
+            latest: components["schemas"]["HostMetricPoint"][];
+            /** @description Averages by bucket and series, ordered by time. Missing series have no points. */
+            items: components["schemas"]["HostMetricPoint"][];
+        };
+        HostMetricPoint: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            metric: "uptime_seconds" | "load1" | "load5" | "load15" | "memory_total_bytes" | "memory_available_bytes" | "disk_total_bytes" | "disk_available_bytes";
+            /** @description Configured filesystem path for disk metrics. */
+            mount: string | null;
+            /** Format: double */
+            value: number;
         };
         HostList: {
             items: components["schemas"]["Host"][];
@@ -931,7 +997,10 @@ export interface operations {
                      *             "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *             "duration_ms": 161495,
                      *             "exit_code": 0,
-                     *             "message": null
+                     *             "message": null,
+                     *             "host": "vm-01",
+                     *             "start_host": "vm-01",
+                     *             "finish_host": "vm-01"
                      *           }
                      *         },
                      *         {
@@ -957,7 +1026,10 @@ export interface operations {
                      *             "finish_due_at": "2026-11-20T10:15:00.000Z",
                      *             "duration_ms": 3180,
                      *             "exit_code": 1,
-                     *             "message": null
+                     *             "message": null,
+                     *             "host": "vm-01",
+                     *             "start_host": "vm-01",
+                     *             "finish_host": "vm-01"
                      *           }
                      *         }
                      *       ]
@@ -1010,7 +1082,10 @@ export interface operations {
                      *         "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *         "duration_ms": null,
                      *         "exit_code": null,
-                     *         "message": null
+                     *         "message": null,
+                     *         "host": "vm-01",
+                     *         "start_host": "vm-01",
+                     *         "finish_host": null
                      *       }
                      *     }
                      */
@@ -1056,7 +1131,10 @@ export interface operations {
                      *           "finish_due_at": "2026-11-20T03:30:00.530Z",
                      *           "duration_ms": 161495,
                      *           "exit_code": 0,
-                     *           "message": null
+                     *           "message": null,
+                     *           "host": "vm-01",
+                     *           "start_host": "vm-01",
+                     *           "finish_host": "vm-01"
                      *         },
                      *         {
                      *           "run_id": "019a9c8a-2b11-7f05-8d3a-c1e47b90f2d8",
@@ -1068,7 +1146,10 @@ export interface operations {
                      *           "finish_due_at": "2026-11-19T03:30:00.480Z",
                      *           "duration_ms": 2471790,
                      *           "exit_code": 0,
-                     *           "message": null
+                     *           "message": null,
+                     *           "host": "vm-01",
+                     *           "start_host": "vm-01",
+                     *           "finish_host": "vm-01"
                      *         },
                      *         {
                      *           "run_id": "019a9763-5e2c-7a90-b4f1-08d2e6c3a7b4",
@@ -1080,7 +1161,40 @@ export interface operations {
                      *           "finish_due_at": "2026-11-18T03:30:00.505Z",
                      *           "duration_ms": null,
                      *           "exit_code": null,
-                     *           "message": null
+                     *           "message": null,
+                     *           "host": "vm-01",
+                     *           "start_host": "vm-01",
+                     *           "finish_host": null
+                     *         },
+                     *         {
+                     *           "run_id": "019a9700-0000-7000-8000-000000000010",
+                     *           "job_id": "nightly-backup",
+                     *           "status": "succeeded",
+                     *           "late": false,
+                     *           "started_at": null,
+                     *           "finished_at": "2026-11-09T03:02:00.000Z",
+                     *           "finish_due_at": null,
+                     *           "duration_ms": null,
+                     *           "exit_code": 0,
+                     *           "message": "Backup finished",
+                     *           "host": "vm-02",
+                     *           "start_host": null,
+                     *           "finish_host": "vm-02"
+                     *         },
+                     *         {
+                     *           "run_id": "019a9700-0000-7000-8000-000000000011",
+                     *           "job_id": "nightly-backup",
+                     *           "status": "succeeded",
+                     *           "late": false,
+                     *           "started_at": "2026-11-08T03:00:00.000Z",
+                     *           "finished_at": "2026-11-08T03:01:00.000Z",
+                     *           "finish_due_at": "2026-11-08T03:30:00.000Z",
+                     *           "duration_ms": 60000,
+                     *           "exit_code": 0,
+                     *           "message": null,
+                     *           "host": null,
+                     *           "start_host": null,
+                     *           "finish_host": null
                      *         }
                      *       ],
                      *       "next_cursor": "eyJ0IjoiMjAyNi0xMS0xOFQwMzowMDowMC41MDVaIn0"
@@ -1123,6 +1237,9 @@ export interface operations {
                      *       "duration_ms": 2471790,
                      *       "exit_code": 0,
                      *       "message": null,
+                     *       "host": "vm-01",
+                     *       "start_host": "vm-01",
+                     *       "finish_host": "vm-01",
                      *       "start": {
                      *         "occurred_at": "2026-11-19T03:00:00.402Z",
                      *         "received_at": "2026-11-19T03:00:00.480Z",
@@ -1394,6 +1511,38 @@ export interface operations {
                     "application/json": components["schemas"]["Host"];
                 };
             };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getHostMetrics: {
+        parameters: {
+            query?: {
+                /** @description Aggregation bucket. Defaults to hour. */
+                bucket?: components["schemas"]["StatsBucketSize"];
+                /** @description Start of the range. Defaults to 24 hours before to for hourly buckets. */
+                from?: string;
+                /** @description End of the range. Defaults to the current time. */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                host: components["schemas"]["HostName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The latest scrape and averages for the requested range. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostMetrics"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };

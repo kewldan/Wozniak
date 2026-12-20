@@ -26,6 +26,7 @@ type PanelReader interface {
 	JobViews(ctx context.Context, now time.Time) ([]store.JobView, error)
 	PanelJob(ctx context.Context, id string) (store.Job, error)
 	PanelRun(ctx context.Context, id uuid.UUID) (store.Run, error)
+	MedianDuration(ctx context.Context, jobID string) (*float64, error)
 	ListRunsByJob(ctx context.Context, arg store.ListRunsByJobParams) ([]store.Run, error)
 }
 
@@ -129,7 +130,12 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		items = append(items, runToAPI(run, settings, now))
 	}
 
-	writeJSON(w, http.StatusOK, apigen.RunPage{Items: items, NextCursor: next})
+	median, err := s.panel.MedianDuration(r.Context(), id)
+	if err != nil {
+		internalError(w, "get median duration", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, apigen.RunPage{Items: items, NextCursor: next, MedianDurationMs: median})
 }
 
 func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
@@ -167,12 +173,13 @@ func jobToAPI(view store.JobView, now time.Time) apigen.Job {
 	state := view.Status.State
 
 	out := apigen.Job{
-		Id:              job.ID,
-		Name:            job.Name,
-		State:           apigen.JobState(state.State),
-		StateSince:      state.Since.UTC(),
-		MonitoringSince: job.MonitoringSince.UTC(),
-		NextStartDueAt:  state.NextStartDueAt.UTC(),
+		WeeklySuccessPercent: view.WeeklySuccessPercent,
+		Id:                   job.ID,
+		Name:                 job.Name,
+		State:                apigen.JobState(state.State),
+		StateSince:           state.Since.UTC(),
+		MonitoringSince:      job.MonitoringSince.UTC(),
+		NextStartDueAt:       state.NextStartDueAt.UTC(),
 		Settings: apigen.JobSettings{
 			StartIntervalSeconds: int(job.StartIntervalSeconds),
 			MaxDurationSeconds:   int(job.MaxDurationSeconds),
@@ -201,6 +208,9 @@ func runToAPI(run store.Run, settings monitor.Settings, now time.Time) apigen.Ru
 		FinishedAt: utcPtr(run.FinishReceivedAt),
 		ExitCode:   exitCodePtr(run.ExitCode),
 		Message:    runMessage(run),
+		Host:       runHost(run),
+		StartHost:  run.StartHost,
+		FinishHost: run.FinishHost,
 	}
 
 	if state.FinishDueAt != (time.Time{}) {
@@ -227,6 +237,9 @@ func runDetailToAPI(run store.Run, settings monitor.Settings, now time.Time) api
 		FinishedAt: utcPtr(run.FinishReceivedAt),
 		ExitCode:   exitCodePtr(run.ExitCode),
 		Message:    runMessage(run),
+		Host:       runHost(run),
+		StartHost:  run.StartHost,
+		FinishHost: run.FinishHost,
 	}
 
 	if state.FinishDueAt != (time.Time{}) {
@@ -320,4 +333,11 @@ func runMessage(run store.Run) *string {
 		return run.FinishMessage
 	}
 	return run.StartMessage
+}
+
+func runHost(run store.Run) *string {
+	if run.StartHost != nil {
+		return run.StartHost
+	}
+	return run.FinishHost
 }

@@ -117,6 +117,42 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for HostMetricPointMetric.
+const (
+	DiskAvailableBytes   HostMetricPointMetric = "disk_available_bytes"
+	DiskTotalBytes       HostMetricPointMetric = "disk_total_bytes"
+	Load1                HostMetricPointMetric = "load1"
+	Load15               HostMetricPointMetric = "load15"
+	Load5                HostMetricPointMetric = "load5"
+	MemoryAvailableBytes HostMetricPointMetric = "memory_available_bytes"
+	MemoryTotalBytes     HostMetricPointMetric = "memory_total_bytes"
+	UptimeSeconds        HostMetricPointMetric = "uptime_seconds"
+)
+
+// Valid indicates whether the value is a known member of the HostMetricPointMetric enum.
+func (e HostMetricPointMetric) Valid() bool {
+	switch e {
+	case DiskAvailableBytes:
+		return true
+	case DiskTotalBytes:
+		return true
+	case Load1:
+		return true
+	case Load15:
+		return true
+	case Load5:
+		return true
+	case MemoryAvailableBytes:
+		return true
+	case MemoryTotalBytes:
+		return true
+	case UptimeSeconds:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HostState.
 const (
 	AgentDown   HostState = "agent_down"
@@ -417,6 +453,42 @@ type HostList struct {
 	ServerTime time.Time `json:"server_time"`
 }
 
+// HostMetricPoint defines model for HostMetricPoint.
+type HostMetricPoint struct {
+	At     time.Time             `json:"at"`
+	Metric HostMetricPointMetric `json:"metric"`
+
+	// Mount Configured filesystem path for disk metrics.
+	Mount *string `json:"mount"`
+	Value float64 `json:"value"`
+}
+
+// HostMetricPointMetric defines model for HostMetricPoint.Metric.
+type HostMetricPointMetric string
+
+// HostMetrics defines model for HostMetrics.
+type HostMetrics struct {
+	Bucket StatsBucketSize `json:"bucket"`
+	From   time.Time       `json:"from"`
+
+	// Host Machine name as `jobrun` reports it in the `host` field of events
+	// (the system hostname).
+	//
+	//
+	// Examples: m3105
+	Host HostName `json:"host"`
+
+	// Items Averages by bucket and series, ordered by time. Missing series have no points.
+	Items []HostMetricPoint `json:"items"`
+
+	// Latest Latest available scrape regardless of the requested range.
+	Latest []HostMetricPoint `json:"latest"`
+
+	// Stale A previous scrape is shown because the host is offline or the latest completed poll did not store metrics. False when no scrape has been stored yet.
+	Stale bool      `json:"stale"`
+	To    time.Time `json:"to"`
+}
+
 // HostName Machine name as `jobrun` reports it in the `host` field of events
 // (the system hostname).
 //
@@ -473,6 +545,9 @@ type Job struct {
 
 	// StateSince Server time when the job entered the current state.
 	StateSince time.Time `json:"state_since"`
+
+	// WeeklySuccessPercent Percentage of finishes received in the last 168 hours with exit code zero. Omitted without finishes.
+	WeeklySuccessPercent *float64 `json:"weekly_success_percent,omitempty"`
 }
 
 // JobId Permanent job ID from the server configuration. Matches the systemd
@@ -622,8 +697,16 @@ type Run struct {
 	// there is no start.
 	FinishDueAt *time.Time `json:"finish_due_at"`
 
+	// FinishHost Host from the finish event; `null` while unfinished or if the
+	// event itself has no host.
+	FinishHost *string `json:"finish_host"`
+
 	// FinishedAt Server time the finish event was received; `null` if not yet.
 	FinishedAt *time.Time `json:"finished_at"`
+
+	// Host Machine that ran the job: `start_host`, or `finish_host` when
+	// `start_host` is `null`; `null` if neither event has a host.
+	Host *string `json:"host"`
 
 	// JobId Permanent job ID from the server configuration. Matches the systemd
 	// instance name (`jobrun@<job_id>.timer`).
@@ -645,6 +728,10 @@ type Run struct {
 	//
 	// Examples: 019aa1f0-7c3e-7d2a-9b1e-3f5c2a8d4e61
 	RunId RunId `json:"run_id"`
+
+	// StartHost Host from the start event; `null` if the start was lost or the
+	// event itself has no host.
+	StartHost *string `json:"start_host"`
 
 	// StartedAt Server time the start event was received; `null` if it was lost.
 	StartedAt *time.Time `json:"started_at"`
@@ -677,8 +764,16 @@ type RunDetail struct {
 	// there is no start.
 	FinishDueAt *time.Time `json:"finish_due_at"`
 
+	// FinishHost Host from the finish event; `null` while unfinished or if the
+	// event itself has no host.
+	FinishHost *string `json:"finish_host"`
+
 	// FinishedAt Server time the finish event was received; `null` if not yet.
 	FinishedAt *time.Time `json:"finished_at"`
+
+	// Host Machine that ran the job: `start_host`, or `finish_host` when
+	// `start_host` is `null`; `null` if neither event has a host.
+	Host *string `json:"host"`
 
 	// JobId Permanent job ID from the server configuration. Matches the systemd
 	// instance name (`jobrun@<job_id>.timer`).
@@ -703,6 +798,10 @@ type RunDetail struct {
 
 	// Start Start event, or `null` if it was not received.
 	Start *EventInfo `json:"start"`
+
+	// StartHost Host from the start event; `null` if the start was lost or the
+	// event itself has no host.
+	StartHost *string `json:"start_host"`
 
 	// StartedAt Server time the start event was received; `null` if it was lost.
 	StartedAt *time.Time `json:"started_at"`
@@ -748,6 +847,9 @@ type RunMetrics struct {
 // RunPage defines model for RunPage.
 type RunPage struct {
 	Items []Run `json:"items"`
+
+	// MedianDurationMs Median duration across all runs of this job with both events. Omitted without samples.
+	MedianDurationMs *float64 `json:"median_duration_ms,omitempty"`
 
 	// NextCursor Cursor for the next page; `null` on the last page.
 	NextCursor *string `json:"next_cursor"`
@@ -842,6 +944,18 @@ type Unauthorized = Problem
 
 // Unavailable Error response, RFC 9457 problem details.
 type Unavailable = Problem
+
+// GetHostMetricsParams defines parameters for GetHostMetrics.
+type GetHostMetricsParams struct {
+	// Bucket Aggregation bucket. Defaults to hour.
+	Bucket *StatsBucketSize `form:"bucket,omitempty" json:"bucket,omitempty"`
+
+	// From Start of the range. Defaults to 24 hours before to for hourly buckets.
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To End of the range. Defaults to the current time.
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
+}
 
 // ListJobRunsParams defines parameters for ListJobRuns.
 type ListJobRunsParams struct {
@@ -1101,6 +1215,11 @@ type ClientInterface interface {
 	// Corresponds with GET /api/v1/hosts/{host} (the `GetHost` operationId).
 	GetHost(ctx context.Context, host HostName, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetHostMetrics Get the latest machine metrics and bucketed history
+	//
+	// Corresponds with GET /api/v1/hosts/{host}/metrics (the `GetHostMetrics` operationId).
+	GetHostMetrics(ctx context.Context, host HostName, params *GetHostMetricsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListJobs List jobs with their current state
 	//
 	// Returns every configured job, sorted by `id`, with its current
@@ -1250,6 +1369,21 @@ func (c *Client) ListHosts(ctx context.Context, reqEditors ...RequestEditorFn) (
 // Corresponds with GET /api/v1/hosts/{host} (the `GetHost` operationId).
 func (c *Client) GetHost(ctx context.Context, host HostName, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetHostRequest(c.Server, host)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetHostMetrics Get the latest machine metrics and bucketed history
+//
+// Corresponds with GET /api/v1/hosts/{host}/metrics (the `GetHostMetrics` operationId).
+func (c *Client) GetHostMetrics(ctx context.Context, host HostName, params *GetHostMetricsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetHostMetricsRequest(c.Server, host, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1498,6 +1632,91 @@ func NewGetHostRequest(server string, host HostName) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetHostMetricsRequest constructs an http.Request for the GetHostMetrics method
+func NewGetHostMetricsRequest(server string, host HostName, params *GetHostMetricsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "host", host, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/hosts/%s/metrics", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Bucket != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "bucket", *params.Bucket, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.From != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "from", *params.From, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.To != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "to", *params.To, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "date-time"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -1964,6 +2183,13 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/v1/hosts/{host} (the `GetHost` operationId).
 	GetHostWithResponse(ctx context.Context, host HostName, reqEditors ...RequestEditorFn) (*GetHostResponse, error)
 
+	// GetHostMetricsWithResponse Get the latest machine metrics and bucketed history
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/v1/hosts/{host}/metrics (the `GetHostMetrics` operationId).
+	GetHostMetricsWithResponse(ctx context.Context, host HostName, params *GetHostMetricsParams, reqEditors ...RequestEditorFn) (*GetHostMetricsResponse, error)
+
 	// ListJobsWithResponse List jobs with their current state
 	//
 	// Returns every configured job, sorted by `id`, with its current
@@ -2285,6 +2511,68 @@ func (r GetHostResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetHostResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetHostMetricsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *HostMetrics
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *BadRequest
+	// ApplicationproblemJSON404 the response for an HTTP 404 `application/problem+json` response
+	ApplicationproblemJSON404 *NotFound
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *InternalError
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetHostMetricsResponse) GetJSON200() *HostMetrics {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r GetHostMetricsResponse) GetApplicationproblemJSON400() *BadRequest {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON404 returns the response for an HTTP 404 `application/problem+json` response
+func (r GetHostMetricsResponse) GetApplicationproblemJSON404() *NotFound {
+	return r.ApplicationproblemJSON404
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r GetHostMetricsResponse) GetApplicationproblemJSON500() *InternalError {
+	return r.ApplicationproblemJSON500
+}
+
+// GetBody returns the raw response body bytes
+func (r GetHostMetricsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetHostMetricsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetHostMetricsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetHostMetricsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -2784,6 +3072,19 @@ func (c *ClientWithResponses) GetHostWithResponse(ctx context.Context, host Host
 	return ParseGetHostResponse(rsp)
 }
 
+// GetHostMetricsWithResponse Get the latest machine metrics and bucketed history
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/v1/hosts/{host}/metrics (the `GetHostMetrics` operationId).
+func (c *ClientWithResponses) GetHostMetricsWithResponse(ctx context.Context, host HostName, params *GetHostMetricsParams, reqEditors ...RequestEditorFn) (*GetHostMetricsResponse, error) {
+	rsp, err := c.GetHostMetrics(ctx, host, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetHostMetricsResponse(rsp)
+}
+
 // ListJobsWithResponse List jobs with their current state
 //
 // Returns every configured job, sorted by `id`, with its current
@@ -3078,6 +3379,53 @@ func ParseGetHostResponse(rsp *http.Response) (*GetHostResponse, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetHostMetricsResponse parses an HTTP response from a GetHostMetricsWithResponse call
+func ParseGetHostMetricsResponse(rsp *http.Response) (*GetHostMetricsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetHostMetricsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest HostMetrics
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest NotFound
@@ -3406,6 +3754,9 @@ type ServerInterface interface {
 	// GetHost Get one machine with its agent state
 	// (GET /api/v1/hosts/{host})
 	GetHost(w http.ResponseWriter, r *http.Request, host HostName)
+	// GetHostMetrics Get the latest machine metrics and bucketed history
+	// (GET /api/v1/hosts/{host}/metrics)
+	GetHostMetrics(w http.ResponseWriter, r *http.Request, host HostName, params GetHostMetricsParams)
 	// ListJobs List jobs with their current state
 	// (GET /api/v1/jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request)
@@ -3497,6 +3848,74 @@ func (siw *ServerInterfaceWrapper) GetHost(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHost(w, r, host)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetHostMetrics operation middleware
+func (siw *ServerInterfaceWrapper) GetHostMetrics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "host" -------------
+	var host HostName
+
+	err = runtime.BindStyledParameterWithOptions("simple", "host", r.PathValue("host"), &host, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetHostMetricsParams
+
+	// ------------- Optional query parameter "bucket" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "bucket", r.URL.Query(), &params.Bucket, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "bucket"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bucket", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetHostMetrics(w, r, host, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3893,6 +4312,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/jobs/{job_id}/stats", wrapper.GetJobStats)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/hosts", wrapper.ListHosts)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/hosts/{host}", wrapper.GetHost)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/hosts/{host}/metrics", wrapper.GetHostMetrics)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/health", wrapper.GetHealth)
 
 	return m
@@ -4191,6 +4611,77 @@ type GetHost500ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetHost500ApplicationProblemPlusJSONResponse) VisitGetHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetHostMetricsRequestObject struct {
+	Host   HostName `json:"host"`
+	Params GetHostMetricsParams
+}
+
+type GetHostMetricsResponseObject interface {
+	VisitGetHostMetricsResponse(w http.ResponseWriter) error
+}
+
+type GetHostMetrics200JSONResponse HostMetrics
+
+func (response GetHostMetrics200JSONResponse) VisitGetHostMetricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetHostMetrics400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetHostMetrics400ApplicationProblemPlusJSONResponse) VisitGetHostMetricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetHostMetrics404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetHostMetrics404ApplicationProblemPlusJSONResponse) VisitGetHostMetricsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetHostMetrics500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetHostMetrics500ApplicationProblemPlusJSONResponse) VisitGetHostMetricsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -4628,6 +5119,9 @@ type StrictServerInterface interface {
 	// GetHost Get one machine with its agent state
 	// (GET /api/v1/hosts/{host})
 	GetHost(ctx context.Context, request GetHostRequestObject) (GetHostResponseObject, error)
+	// GetHostMetrics Get the latest machine metrics and bucketed history
+	// (GET /api/v1/hosts/{host}/metrics)
+	GetHostMetrics(ctx context.Context, request GetHostMetricsRequestObject) (GetHostMetricsResponseObject, error)
 	// ListJobs List jobs with their current state
 	// (GET /api/v1/jobs)
 	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
@@ -4788,6 +5282,33 @@ func (sh *strictHandler) GetHost(w http.ResponseWriter, r *http.Request, host Ho
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHostResponseObject); ok {
 		if err := validResponse.VisitGetHostResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetHostMetrics operation middleware
+func (sh *strictHandler) GetHostMetrics(w http.ResponseWriter, r *http.Request, host HostName, params GetHostMetricsParams) {
+	var request GetHostMetricsRequestObject
+
+	request.Host = host
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetHostMetrics(ctx, request.(GetHostMetricsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetHostMetrics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetHostMetricsResponseObject); ok {
+		if err := validResponse.VisitGetHostMetricsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

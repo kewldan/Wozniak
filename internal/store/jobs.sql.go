@@ -30,6 +30,26 @@ func (q *Queries) GetJob(ctx context.Context, id string) (Job, error) {
 	return i, err
 }
 
+const getJobForNotification = `-- name: GetJobForNotification :one
+SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds FROM jobs WHERE id = $1 AND removed_at IS NULL FOR NO KEY UPDATE
+`
+
+func (q *Queries) GetJobForNotification(ctx context.Context, id string) (Job, error) {
+	row := q.db.QueryRow(ctx, getJobForNotification, id)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StartIntervalSeconds,
+		&i.MaxDurationSeconds,
+		&i.StartGraceSeconds,
+		&i.MonitoringSince,
+		&i.RemovedAt,
+		&i.FinishGraceSeconds,
+	)
+	return i, err
+}
+
 const listJobs = `-- name: ListJobs :many
 SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds FROM jobs WHERE removed_at IS NULL ORDER BY id
 `
@@ -133,4 +153,42 @@ func (q *Queries) UpsertJob(ctx context.Context, arg UpsertJobParams) (Job, erro
 		&i.FinishGraceSeconds,
 	)
 	return i, err
+}
+
+const weeklySuccessRates = `-- name: WeeklySuccessRates :many
+SELECT job_id, (100.0 * count(*) FILTER (WHERE exit_code = 0) / count(*))::double precision AS percent
+FROM runs
+WHERE finish_received_at >= $1::timestamptz
+  AND finish_received_at < $2::timestamptz
+GROUP BY job_id
+`
+
+type WeeklySuccessRatesParams struct {
+	RangeFrom time.Time `json:"range_from"`
+	RangeTo   time.Time `json:"range_to"`
+}
+
+type WeeklySuccessRatesRow struct {
+	JobID   string  `json:"job_id"`
+	Percent float64 `json:"percent"`
+}
+
+func (q *Queries) WeeklySuccessRates(ctx context.Context, arg WeeklySuccessRatesParams) ([]WeeklySuccessRatesRow, error) {
+	rows, err := q.db.Query(ctx, weeklySuccessRates, arg.RangeFrom, arg.RangeTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WeeklySuccessRatesRow
+	for rows.Next() {
+		var i WeeklySuccessRatesRow
+		if err := rows.Scan(&i.JobID, &i.Percent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
