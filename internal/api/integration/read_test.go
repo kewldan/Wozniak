@@ -410,3 +410,30 @@ func TestWeeklySuccess(t *testing.T) {
 		t.Fatalf("future window: %v, %v", rates, err)
 	}
 }
+
+func TestEventMessageEscapes(t *testing.T) {
+	handler := handlerOf(openPool(t, testJobs()))
+	for _, message := range []string{`Processing C:\u0000\logs`, `\\u0000`, "\x00", "\\\x00"} {
+		id := uuid.Must(uuid.NewV7())
+		encoded, err := json.Marshal(message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.TrimSuffix(eventBody("start", id, time.Now(), 0, 0), "}") + `,"message":` + string(encoded) + "}"
+		rec := request(t, handler, http.MethodPost, "/api/v1/events", body)
+		if strings.ContainsRune(message, 0) {
+			if rec.Code != http.StatusBadRequest || decodeBody[apigen.Problem](t, rec).Code != apigen.ErrorCodeValidationFailed {
+				t.Errorf("NUL in %q: %d %s", message, rec.Code, rec.Body)
+			}
+			continue
+		}
+		if rec.Code != http.StatusCreated {
+			t.Errorf("literal %q: %d %s", message, rec.Code, rec.Body)
+			continue
+		}
+		detail := decodeBody[apigen.RunDetail](t, request(t, handler, http.MethodGet, "/api/v1/runs/"+id.String(), ""))
+		if detail.Message == nil || *detail.Message != message {
+			t.Errorf("message %q did not round-trip", message)
+		}
+	}
+}
