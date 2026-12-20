@@ -169,6 +169,9 @@ export function JobTable({
                     >
                       <MobileColumnLabel>{columns[1]}</MobileColumnLabel>
                       <StatusBadge state={j.state} />
+                      <small className="wrap-anywhere">
+                        Машина · {r?.host ?? "—"}
+                      </small>
                       {reason(j) && <small>{reason(j)}</small>}
                     </td>
                     <td role="cell">

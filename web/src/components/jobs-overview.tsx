@@ -128,6 +128,9 @@ export function JobsOverview() {
                       <strong>{job.name}</strong>
                       <span>
                         <StatusBadge state={job.state} />
+                        <span className="text-muted-foreground mt-1 block text-xs wrap-anywhere">
+                          Машина · {run?.host ?? "—"}
+                        </span>
                         {isLateFinish(job.last_run) && (
                           <LateMark>Завершено с опозданием</LateMark>
                         )}
@@ -169,6 +172,7 @@ function Inspector({ job }: { job: Job }) {
       <h2>{job.name}</h2>
       <p className="identifier">{job.id}</p>
       <StatusBadge state={job.state} />
+      <p className="hint">Машина последнего запуска · {run?.host ?? "—"}</p>
       <p className="hint">
         Старт не позже {formatTime(job.next_start_due_at)} UTC
       </p>
