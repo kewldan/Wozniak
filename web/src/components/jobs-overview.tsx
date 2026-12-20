@@ -109,38 +109,47 @@ export function JobsOverview() {
                   <span>Последний запуск (UTC)</span>
                   <span>Старт не позже (UTC)</span>
                 </div>
-                {shown.map((job) => (
-                  <button
-                    type="button"
-                    className="journal-row"
-                    key={job.id}
-                    data-state={job.state}
-                    aria-pressed={current === job}
-                    onClick={() => {
-                      setSelected(job.id);
-                      if (window.matchMedia("(width < 1080px)").matches)
-                        document.getElementById("inspector")?.focus();
-                    }}
-                  >
-                    <strong>{job.name}</strong>
-                    <span>
-                      <StatusBadge state={job.state} />
-                      {isLateFinish(job.last_run) && (
-                        <LateMark>Завершено с опозданием</LateMark>
-                      )}
-                    </span>
-                    <span>
-                      <small>Последний запуск (UTC)</small>
-                      {job.last_run?.started_at
-                        ? shortTime(job.last_run.started_at, data.server_time)
-                        : "—"}
-                    </span>
-                    <span>
-                      <small>Старт не позже (UTC)</small>
-                      {shortTime(job.next_start_due_at, data.server_time)}
-                    </span>
-                  </button>
-                ))}
+                {shown.map((job) => {
+                  const run = job.last_run;
+                  const lastRunAt = run?.started_at ?? run?.finished_at;
+                  return (
+                    <button
+                      type="button"
+                      className="journal-row"
+                      key={job.id}
+                      data-state={job.state}
+                      aria-pressed={current === job}
+                      onClick={() => {
+                        setSelected(job.id);
+                        if (window.matchMedia("(width < 1080px)").matches)
+                          document.getElementById("inspector")?.focus();
+                      }}
+                    >
+                      <strong>{job.name}</strong>
+                      <span>
+                        <StatusBadge state={job.state} />
+                        {isLateFinish(job.last_run) && (
+                          <LateMark>Завершено с опозданием</LateMark>
+                        )}
+                      </span>
+                      <span>
+                        <small>Последний запуск (UTC)</small>
+                        {lastRunAt ? (
+                          <time dateTime={lastRunAt}>
+                            {!run?.started_at && "Завершение · "}
+                            {shortTime(lastRunAt, data.server_time)}
+                          </time>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
+                      <span>
+                        <small>Старт не позже (UTC)</small>
+                        {shortTime(job.next_start_due_at, data.server_time)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </>

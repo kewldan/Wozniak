@@ -158,7 +158,10 @@
     width: auto;
     padding: 0;
     white-space: normal;
-    overflow-wrap: normal;
+  }
+
+  .responsive-table tbody [data-full-width] {
+    overflow-wrap: anywhere;
   }
 
   .responsive-table
