@@ -570,7 +570,7 @@
   }
   @media (width >= 64rem) {
     .history td:last-child {
-      width: 26%;
+      width: 22%;
     }
     .sheet thead button {
       white-space: nowrap;

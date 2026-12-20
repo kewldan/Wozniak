@@ -31,7 +31,7 @@ const previousBackup: Schemas["Run"] = {
   message: null,
   host: "vm-01",
   start_host: "vm-01",
-  finish_host: "vm-01",
+  finish_host: "vm-02",
 };
 
 const olderBackups: Schemas["Run"][] = Array.from({ length: 9 }, (_, index) => {
@@ -121,9 +121,9 @@ const dataSync: Schemas["Run"] = {
   duration_ms: 12000,
   exit_code: 2,
   message: null,
-  host: "vm-01",
-  start_host: "vm-01",
-  finish_host: "vm-01",
+  host: null,
+  start_host: null,
+  finish_host: null,
 };
 
 const snapshotUpload: Schemas["Run"] = {
@@ -255,7 +255,7 @@ export const mockRuns: Schemas["RunDetail"][] = [
       ? {
           occurred_at: run.started_at,
           received_at: run.started_at,
-          host: "vm-01",
+          host: run.start_host,
           message: null,
         }
       : null,
@@ -264,7 +264,7 @@ export const mockRuns: Schemas["RunDetail"][] = [
         ? {
             occurred_at: run.finished_at,
             received_at: run.finished_at,
-            host: "vm-01",
+            host: run.finish_host,
             message: run.message,
             reported_duration_ms: run.duration_ms,
           }

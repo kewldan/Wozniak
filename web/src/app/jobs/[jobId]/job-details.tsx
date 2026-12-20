@@ -177,6 +177,13 @@ function RunHistory({
                   scope="col"
                   className="px-2 py-3 font-medium"
                 >
+                  Машина
+                </th>
+                <th
+                  role="columnheader"
+                  scope="col"
+                  className="px-2 py-3 font-medium"
+                >
                   Пояснение
                 </th>
               </tr>
@@ -235,6 +242,10 @@ function RunHistory({
                   <td role="cell" className="px-2 py-4 tabular-nums">
                     <MobileColumnLabel>Код выхода</MobileColumnLabel>
                     {run.exit_code ?? "—"}
+                  </td>
+                  <td role="cell" className="px-2 py-4 wrap-anywhere">
+                    <MobileColumnLabel>Машина</MobileColumnLabel>
+                    {run.host ?? "—"}
                   </td>
                   <td
                     role="cell"

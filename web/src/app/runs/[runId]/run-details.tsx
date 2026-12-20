@@ -39,6 +39,18 @@ export function RunDetails({ runId }: { runId: string }) {
                 ? `${formatTime(run.started_at)} UTC`
                 : "Старт не получен"}
             </p>
+            <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
+              {run.start_host &&
+              run.finish_host &&
+              run.start_host !== run.finish_host ? (
+                <>
+                  <RunHost label="Машина старта" host={run.start_host} />
+                  <RunHost label="Машина завершения" host={run.finish_host} />
+                </>
+              ) : (
+                <RunHost label="Машина" host={run.host} />
+              )}
+            </div>
           </div>
           <div>
             <StatusBadge state={run.status} />
@@ -103,6 +115,17 @@ export function RunDetails({ runId }: { runId: string }) {
         </>
       )}
     </div>
+  );
+}
+
+function RunHost({ label, host }: { label: string; host: string | null }) {
+  return (
+    <dl className="min-w-0">
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className="mt-0.5 font-mono text-lg font-semibold wrap-anywhere">
+        {host ?? "—"}
+      </dd>
+    </dl>
   );
 }
 
