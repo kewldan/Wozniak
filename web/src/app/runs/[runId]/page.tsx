@@ -13,5 +13,5 @@ async function RunPageContent({
   params,
 }: Pick<PageProps<"/runs/[runId]">, "params">) {
   const { runId } = await params;
-  return <RunDetails runId={runId} />;
+  return <RunDetails key={runId} runId={runId} />;
 }

@@ -322,3 +322,62 @@ export const mockHosts: Schemas["HostList"] = {
     },
   ],
 };
+
+const bytesPerMiB = 1024 ** 2;
+const sampleInterval = 20_000;
+const backupSamples = [
+  [26, 46],
+  [56, 62],
+  [81, 75],
+  [113, 88],
+  [91, 82],
+  [67, 73],
+  [43, 58],
+  [18, 49],
+].map(([cpu_percent, memory], index) => {
+  const offset_ms = (index + 1) * sampleInterval;
+  return {
+    at: new Date(
+      Date.parse(nightlyBackup.started_at ?? "") + offset_ms,
+    ).toISOString(),
+    offset_ms,
+    cpu_percent,
+    rss_bytes: memory * bytesPerMiB,
+  };
+});
+
+const mockResources: Record<
+  string,
+  { cpu_time_ms: number; peak_rss_bytes: number; sample_interval_ms: number }
+> = {
+  [nightlyBackup.run_id]: {
+    cpu_time_ms: backupSamples.reduce(
+      (total, sample) => total + (sample.cpu_percent * sampleInterval) / 100,
+      0,
+    ),
+    peak_rss_bytes: 88 * bytesPerMiB,
+    sample_interval_ms: sampleInterval,
+  },
+  ...Object.fromEntries(
+    olderBackups.slice(0, 5).map((run, i) => [
+      run.run_id,
+      {
+        cpu_time_ms: 30_000 + i * 2000,
+        peak_rss_bytes: (65 + 3 * i) * bytesPerMiB,
+        sample_interval_ms: sampleInterval,
+      },
+    ]),
+  ),
+};
+
+export function mockRunMetrics(run: Schemas["Run"]): Schemas["RunMetrics"] {
+  const resources = mockResources[run.run_id];
+  return {
+    run_id: run.run_id,
+    job_id: run.job_id,
+    cpu_time_ms: resources?.cpu_time_ms ?? null,
+    peak_rss_bytes: resources?.peak_rss_bytes ?? null,
+    sample_interval_ms: resources?.sample_interval_ms ?? null,
+    samples: run.run_id === nightlyBackup.run_id ? backupSamples : [],
+  };
+}

@@ -13,5 +13,5 @@ async function JobPageContent({
   params,
 }: Pick<PageProps<"/jobs/[jobId]">, "params">) {
   const { jobId } = await params;
-  return <JobDetails jobId={jobId} />;
+  return <JobDetails key={jobId} jobId={jobId} />;
 }

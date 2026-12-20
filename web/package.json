@@ -12,6 +12,8 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@date-fns/utc": "^2.1.1",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",

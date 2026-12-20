@@ -5,60 +5,34 @@ import type { components } from "@/lib/api-types";
 type RunStatus = components["schemas"]["RunStatus"];
 type State = components["schemas"]["JobState"] | RunStatus;
 
-const statuses: Record<
-  State,
-  { label: string; text: string; background: string }
-> = {
+export const statusAppearance: Record<State, { label: string }> = {
   pending: {
     label: "Ожидает запуска",
-    text: "text-slate-700 dark:text-slate-200",
-    background: "bg-slate-100 dark:bg-slate-400/15",
   },
   running: {
     label: "Выполняется",
-    text: "text-blue-800 dark:text-blue-200",
-    background: "bg-blue-100/75 dark:bg-blue-400/15",
   },
   succeeded: {
     label: "Успешно",
-    text: "text-emerald-800 dark:text-emerald-200",
-    background: "bg-emerald-100/75 dark:bg-emerald-400/15",
   },
   failed: {
     label: "Ошибка",
-    text: "text-rose-800 dark:text-rose-200",
-    background: "bg-rose-100/75 dark:bg-rose-400/15",
   },
   finish_overdue: {
     label: "Нет подтверждения завершения в срок",
-    text: "text-amber-900 dark:text-amber-200",
-    background: "bg-amber-100/75 dark:bg-amber-400/15",
   },
   start_overdue: {
     label: "Нет ожидаемого запуска",
-    text: "text-amber-900 dark:text-amber-200",
-    background: "bg-amber-100/75 dark:bg-amber-400/15",
   },
 };
 
 export function StatusBadge({ state }: { state: State }) {
-  const { label, text, background } = statuses[state];
+  const { label } = statusAppearance[state];
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium ${text} ${background}`}
-    >
-      <span
-        aria-hidden="true"
-        className="size-1.5 shrink-0 rounded-full bg-current"
-      />
+    <span className="state" data-state={state}>
       {label}
     </span>
   );
-}
-
-export function RunStatusText({ state }: { state: RunStatus }) {
-  const { label, text } = statuses[state];
-  return <span className={`font-medium ${text}`}>{label}</span>;
 }
 
 export function isLateFinish(
@@ -68,11 +42,7 @@ export function isLateFinish(
 }
 
 export function LateMark({ children }: { children: ReactNode }) {
-  return (
-    <span className="text-xs text-amber-900 dark:text-amber-200">
-      {children}
-    </span>
-  );
+  return <span className="late-mark text-xs">{children}</span>;
 }
 
 export function PageMessage({
@@ -153,7 +123,7 @@ export function MobileColumnLabel({ children }: { children: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="text-muted-foreground mb-1 block text-xs font-medium md:hidden"
+      className="text-muted-foreground mb-1 block text-xs font-medium lg:hidden"
     >
       {children}
     </span>

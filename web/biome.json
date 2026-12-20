@@ -45,8 +45,8 @@
   "overrides": [
     {
       "includes": [
-        "src/app/page.tsx",
-        "src/app/jobs/\\[jobId\\]/job-details.tsx"
+        "src/app/jobs/\\[jobId\\]/job-details.tsx",
+        "src/components/job-table.tsx"
       ],
       "linter": {
         "rules": {

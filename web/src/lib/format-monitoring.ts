@@ -31,6 +31,17 @@ export function formatTime(value: string | null) {
     : format(new UTCDate(value), "d MMM yyyy 'г.,' HH:mm:ss", { locale: ru });
 }
 
+export function formatEndTime(start: string | null, end: string | null) {
+  if (
+    !start ||
+    !end ||
+    new UTCDate(start).toISOString().slice(0, 10) !==
+      new UTCDate(end).toISOString().slice(0, 10)
+  )
+    return formatTime(end);
+  return format(new UTCDate(end), "HH:mm:ss");
+}
+
 export function formatDuration(milliseconds: number | null) {
   return milliseconds === null
     ? "—"

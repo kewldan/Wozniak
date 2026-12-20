@@ -80,12 +80,12 @@ function HostCard({ host, serverTime }: { host: Host; serverTime: string }) {
   return (
     <li className="bg-card space-y-3 rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-sm font-semibold break-all">
+        <span className="font-mono text-sm font-semibold wrap-anywhere">
           {host.name}
         </span>
         <HostStateBadge state={host.state} />
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px] max-[380px]:grid-cols-1">
         <dt className="text-muted-foreground">На связи</dt>
         <dd>
           {host.last_seen_at === null ? (
@@ -127,10 +127,10 @@ function HostCard({ host, serverTime }: { host: Host; serverTime: string }) {
   );
 }
 
-export function HostsSection() {
+export function HostsSection({ hideError = false }: { hideError?: boolean }) {
   const { data, error, mutate } = useHosts();
 
-  if (error && !data) {
+  if (error && !data && !hideError) {
     return (
       <section aria-labelledby="hosts-heading" className="space-y-4">
         <h2 id="hosts-heading" className="text-xl font-semibold tracking-tight">
@@ -155,8 +155,10 @@ export function HostsSection() {
           Сервер опрашивает агент на каждой машине
         </p>
       </div>
-      {error && <RequestError error={error} retry={() => mutate()} stale />}
-      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {error && !hideError && (
+        <RequestError error={error} retry={() => mutate()} stale />
+      )}
+      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {data.items.map((host) => (
           <HostCard key={host.name} host={host} serverTime={data.server_time} />
         ))}

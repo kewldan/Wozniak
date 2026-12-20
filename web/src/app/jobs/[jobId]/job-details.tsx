@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { JobTrendCharts } from "@/components/metric-charts";
 import {
   isLateFinish,
   LateMark,
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api-client";
 import { useJob, useJobRuns } from "@/lib/api-hooks";
 import {
+  formatEndTime,
   formatInterval,
   formatRunDuration,
   formatTime,
@@ -22,75 +24,67 @@ import { historyCsv } from "@/lib/history-csv";
 
 export function JobDetails({ jobId }: { jobId: string }) {
   const { data: job, error, isLoading, mutate } = useJob(jobId);
-
   return (
-    <div className="space-y-5">
-      <Link href="/" className="text-link text-sm hover:underline">
-        ← Все задачи
+    <article className="run-page space-y-7">
+      <Link href="/" className="text-link text-sm font-semibold">
+        ← К задачам
       </Link>
-
       {isLoading && !error && <PageMessage>Загрузка задачи…</PageMessage>}
       {error && (
         <RequestError
           error={error}
           notFound="Задача не найдена."
           retry={() => mutate()}
-          stale={Boolean(job)}
+          stale={!!job}
         />
       )}
       {job && (
         <>
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-3xl font-semibold tracking-tight">
-                {job.name}
-              </h1>
-              <StatusBadge state={job.state} />
+          <div className="detail-heading">
+            <div>
+              <h1>{job.name}</h1>
+              <p className="identifier">{job.id}</p>
             </div>
-            <p className="text-muted-foreground mt-1 text-sm wrap-anywhere">
-              {job.id}
-            </p>
-            {isLateFinish(job.last_run) && (
-              <p className="mt-1">
-                <LateMark>Последний запуск завершён с опозданием</LateMark>
+            <div>
+              <StatusBadge state={job.state} />
+              <p className="hint">
+                Старт не позже {formatTime(job.next_start_due_at)} UTC
               </p>
-            )}
+              {isLateFinish(job.last_run) && (
+                <LateMark>Последний запуск завершён с опозданием</LateMark>
+              )}
+            </div>
           </div>
-
+          <JobTrendCharts jobId={jobId} parentFailed={!!error} />
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold">Параметры задания</h2>
-            <dl className="bg-card grid gap-4 rounded-xl border p-5 sm:grid-cols-2 lg:grid-cols-4">
-              {(
-                [
-                  ["Интервал запуска", job.settings.start_interval_seconds],
-                  [
-                    "Допустимая длительность",
-                    job.settings.max_duration_seconds,
-                  ],
-                  [
-                    "Запас до просрочки старта",
-                    job.settings.start_grace_seconds,
-                  ],
-                  [
-                    "Запас до просрочки завершения",
-                    job.settings.finish_grace_seconds,
-                  ],
-                ] as const
-              ).map(([label, seconds]) => (
-                <div key={label}>
-                  <dt className="text-muted-foreground text-sm">{label}</dt>
-                  <dd className="mt-1 font-medium tabular-nums">
-                    {formatInterval(seconds)}
-                  </dd>
-                </div>
-              ))}
+            <h2>Параметры задачи</h2>
+            <dl className="job-settings">
+              <div>
+                <dt>Интервал запуска</dt>
+                <dd>{formatInterval(job.settings.start_interval_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Допустимая длительность</dt>
+                <dd>{formatInterval(job.settings.max_duration_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Запас на старт</dt>
+                <dd>{formatInterval(job.settings.start_grace_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Запас на завершение</dt>
+                <dd>
+                  {job.settings.finish_grace_seconds == null
+                    ? "—"
+                    : formatInterval(job.settings.finish_grace_seconds)}
+                </dd>
+              </div>
             </dl>
           </section>
-
-          <RunHistory key={jobId} jobId={jobId} hasJobError={Boolean(error)} />
+          <RunHistory jobId={jobId} hasJobError={!!error} />
         </>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -111,7 +105,7 @@ function RunHistory({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">История запусков</h2>
+        <h2>История запусков</h2>
         {data && data.items.length > 0 && <ExportHistory jobId={jobId} />}
       </div>
       {isLoading && !error && <PageMessage>Загрузка истории…</PageMessage>}
@@ -133,55 +127,55 @@ function RunHistory({
         <PageMessage>У этой задачи пока нет запусков.</PageMessage>
       )}
       {data && data.items.length > 0 && (
-        <div className="bg-card overflow-x-auto rounded-xl border">
+        <div className="history">
           <table
             role="table"
             className="responsive-table w-full text-left text-sm"
           >
             <thead
               role="rowgroup"
-              className="bg-muted text-muted-foreground sr-only border-b md:not-sr-only"
+              className="text-muted-foreground sr-only border-b lg:not-sr-only"
             >
               <tr role="row">
                 <th
                   role="columnheader"
                   scope="col"
-                  className="px-5 py-3 font-medium"
+                  className="px-2 py-3 font-medium"
                 >
                   Старт (UTC)
                 </th>
                 <th
                   role="columnheader"
                   scope="col"
-                  className="px-5 py-3 font-medium"
+                  className="px-2 py-3 font-medium"
                 >
                   Результат
                 </th>
                 <th
                   role="columnheader"
                   scope="col"
-                  className="px-5 py-3 font-medium"
+                  className="px-2 py-3 font-medium"
                 >
                   Завершение (UTC)
                 </th>
                 <th
                   role="columnheader"
                   scope="col"
-                  className="px-5 py-3 font-medium"
+                  className="px-2 py-3 font-medium"
                 >
                   Длительность
                 </th>
                 <th
                   role="columnheader"
                   scope="col"
-                  className="px-5 py-3 font-medium"
+                  className="px-2 py-3 font-medium"
                 >
                   Код выхода
                 </th>
                 <th
                   role="columnheader"
                   scope="col"
-                  className="px-5 py-3 font-medium"
+                  className="px-2 py-3 font-medium"
                 >
                   Пояснение
                 </th>
@@ -193,19 +187,19 @@ function RunHistory({
                   <th
                     role="rowheader"
                     scope="row"
-                    className="px-5 py-4 text-left whitespace-nowrap"
+                    className="px-2 py-4 text-left"
                   >
                     <MobileColumnLabel>Старт (UTC)</MobileColumnLabel>
                     <Link
                       href={`/runs/${encodeURIComponent(run.run_id)}`}
-                      className="text-link font-semibold tabular-nums hover:underline"
+                      className="text-link block font-semibold tabular-nums hover:underline"
                     >
                       {run.started_at
                         ? formatTime(run.started_at)
                         : "Старт не получен"}
                     </Link>
                   </th>
-                  <td role="cell" className="px-5 py-4">
+                  <td role="cell" className="px-2 py-4">
                     <MobileColumnLabel>Результат</MobileColumnLabel>
                     <StatusBadge state={run.status} />
                     {isLateFinish(run) && (
@@ -214,17 +208,16 @@ function RunHistory({
                       </div>
                     )}
                   </td>
-                  <td
-                    role="cell"
-                    className="px-5 py-4 whitespace-nowrap tabular-nums"
-                  >
+                  <td role="cell" className="px-2 py-4 tabular-nums">
                     <MobileColumnLabel>Завершение (UTC)</MobileColumnLabel>
-                    {formatTime(run.finished_at)}
+                    <time
+                      dateTime={run.finished_at ?? undefined}
+                      title={formatTime(run.finished_at)}
+                    >
+                      {formatEndTime(run.started_at, run.finished_at)}
+                    </time>
                   </td>
-                  <td
-                    role="cell"
-                    className="px-5 py-4 whitespace-nowrap tabular-nums"
-                  >
+                  <td role="cell" className="px-2 py-4 tabular-nums">
                     <MobileColumnLabel>Длительность</MobileColumnLabel>
                     {formatRunDuration(run)}
                     {run.duration_ms !== null &&
@@ -239,14 +232,14 @@ function RunHistory({
                         </div>
                       )}
                   </td>
-                  <td role="cell" className="px-5 py-4 tabular-nums">
+                  <td role="cell" className="px-2 py-4 tabular-nums">
                     <MobileColumnLabel>Код выхода</MobileColumnLabel>
                     {run.exit_code ?? "—"}
                   </td>
                   <td
                     role="cell"
                     data-full-width
-                    className="text-muted-foreground w-1/4 min-w-40 px-5 py-4 wrap-anywhere"
+                    className="text-muted-foreground px-2 py-4 wrap-anywhere"
                   >
                     <MobileColumnLabel>Пояснение</MobileColumnLabel>
                     {run.message || "—"}
