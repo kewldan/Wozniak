@@ -345,9 +345,6 @@
     border-left: 1px solid var(--border);
   }
 
-  .task-name button {
-    cursor: pointer;
-  }
   .registry small {
     display: block;
     margin-top: 4px;
@@ -383,6 +380,8 @@
   }
 
   .sheet {
+    --cell-padding: 9px;
+    --toggle-width: 36px;
     padding: 0 18px;
   }
 
@@ -394,7 +393,7 @@
 
   .sheet th,
   .sheet td {
-    padding: 15px 9px;
+    padding: 15px var(--cell-padding);
     vertical-align: top;
   }
 
@@ -419,10 +418,20 @@
   }
 
   .sheet thead th:first-child {
-    padding-left: 45px;
+    padding-left: calc(var(--cell-padding) + var(--toggle-width));
   }
-  .sheet :is(td, th):nth-child(4) {
-    text-align: right;
+  .sheet tbody :is(th, td) {
+    font-variant-numeric: tabular-nums;
+    line-height: 21px;
+  }
+  .sheet tbody .state {
+    line-height: 21px;
+  }
+  .deadline-note {
+    white-space: nowrap;
+  }
+  .deadline-note::first-letter {
+    text-transform: uppercase;
   }
 
   .sheet tbody tr {
@@ -446,9 +455,20 @@
     display: grid;
     flex: none;
     place-items: center;
-    width: 44px;
-    margin: -5px 0 0 -5px;
+    position: relative;
+    width: var(--toggle-width);
+    height: 1lh;
+    cursor: pointer;
     color: var(--muted-foreground);
+  }
+
+  .task-name button::after {
+    content: "";
+    position: absolute;
+    inset: -11px 0;
+  }
+  .task-name button[aria-expanded="true"] svg {
+    transform: rotate(90deg);
   }
 
   .sheet .problem .state {
@@ -564,11 +584,8 @@
       font-size: 12px;
     }
     .sheet {
+      --cell-padding: 6px;
       padding: 0 6px;
-    }
-    .sheet th,
-    .sheet td {
-      padding-inline: 6px;
     }
   }
   @media (width < 1100px) {
@@ -722,6 +739,7 @@
       text-align: left;
     }
 
+    .sheet tbody td:nth-child(5),
     .sheet tbody td:nth-child(2),
     .sheet tbody th,
     .sheet .extra td {

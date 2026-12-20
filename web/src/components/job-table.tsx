@@ -184,8 +184,12 @@ export function JobTable({
                       >
                         {shortTime(limit.at, now)}
                       </time>
-                      <small>
-                        {limit.label} не позже · {relative(limit.at, now)}
+                      <span className="text-muted-foreground text-xs">
+                        {" "}
+                        · {limit.label.toLowerCase()}
+                      </span>
+                      <small className="deadline-note">
+                        {relative(limit.at, now)}
                       </small>
                     </td>
                   </tr>
