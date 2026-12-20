@@ -1,84 +1,55 @@
 @layer components {
-  .toolbar {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 12px;
-    padding: 13px 28px;
-    background: color-mix(in oklch, var(--card) 60%, var(--background));
-    border-bottom: 1px solid var(--border);
-  }
-
+  .toolbar,
   .brand,
   .toolbar-controls,
   .views,
   .views a,
-  .state,
   .job-search,
   .task-name,
-  .fields a,
-  .section-title button,
-  .actions {
+  .actions,
+  .filters,
+  .table-heading,
+  .detail-heading,
+  .fields > div,
+  .state {
     display: flex;
     align-items: center;
     gap: 10px;
   }
-
-  .brand {
-    width: fit-content;
-    font-size: 21px;
-    font-weight: 650;
-    letter-spacing: -0.035em;
-  }
-
-  .toolbar-controls {
-    justify-self: end;
-  }
-
-  .toolbar-clock,
-  .demo-label {
-    color: var(--muted-foreground);
+  .toolbar {
+    background: oklch(0.26 0.024 210);
+    color: oklch(0.99 0 0);
+    padding: 0 max(2.5%, (100% - 1380px) / 2);
+    min-height: 56px;
+    gap: 36px;
     font-size: 13px;
-    white-space: nowrap;
   }
-
-  .toolbar-clock {
+  .brand {
+    font-size: 18px;
+    font-weight: 800;
+  }
+  .toolbar-controls {
+    margin-left: auto;
+    color: oklch(0.9 0.02 180);
+  }
+  .toolbar-clock,
+  .identifier,
+  .journal-row:not(.labels) > span:nth-last-child(-n + 2) {
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
-
-  .demo-label {
-    padding: 4px 8px;
-    background: var(--muted);
-    border-radius: 8px;
-  }
-
-  .views {
-    gap: 2px;
-    padding: 3px;
-    background: var(--muted);
-    border-radius: 11px;
-  }
-
   .views a {
+    padding: 9px 12px;
+    border-radius: 5px;
+    color: oklch(0.84 0.018 183);
+    font-weight: 600;
     justify-content: center;
-    min-width: 142px;
-    padding: 7px 12px;
-    color: var(--muted-foreground);
-    font-size: 15px;
-    border-radius: 8px;
   }
-
   .views a:hover,
   .views a[aria-current] {
-    color: var(--foreground);
+    background: oklch(1 0 0 / 0.1);
+    color: oklch(1 0 0);
   }
-
-  .views a[aria-current] {
-    background: var(--card);
-    font-weight: 600;
-    box-shadow: 0 1px 3px oklch(0 0 0 / 8%);
-  }
-
   .skip-link {
     position: fixed;
     z-index: 10;
@@ -94,16 +65,7 @@
     transform: translateY(0);
   }
 
-  :where(
-      .views,
-      .state,
-      .directory a,
-      .job-search,
-      .section-title,
-      .fields a,
-      .mobile-sort,
-      .sheet button
-    )
+  :where(.views, .state, .job-search, .fields a, .mobile-sort, .sheet button)
     svg {
     width: 18px;
     height: 18px;
@@ -111,44 +73,14 @@
     stroke-width: 1.7;
   }
 
-  .workspace,
-  .registry,
-  .run-page {
-    font-size: 15px;
-    line-height: 1.42;
-    overflow-wrap: anywhere;
-  }
-
-  .workspace {
-    display: grid;
-    grid-template-columns: clamp(260px, 25vw, 350px) minmax(0, 1fr);
-    min-height: calc(100dvh - 66px);
-  }
-
-  .workspace aside {
-    padding: 24px 15px;
-    background: var(--sidebar);
-    border-right: 1px solid var(--border);
-  }
-
-  .job-picker {
-    display: none;
-  }
-
-  .directory {
-    position: sticky;
-    top: 16px;
-    max-height: calc(100dvh - 32px);
-    overflow: auto;
-    padding: 4px;
-  }
-
   .job-search {
     min-height: 40px;
     padding: 8px 12px;
     background: var(--card);
     color: var(--muted-foreground);
-    border-radius: 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 14px;
   }
 
   .job-search:focus-within {
@@ -163,171 +95,242 @@
     outline: none;
   }
 
-  .directory h2 {
-    display: flex;
-    justify-content: space-between;
-    margin: 26px 12px 9px;
+  .journal {
+    display: grid;
+    grid-template-columns: minmax(0, 2.1fr) minmax(325px, 1fr);
+    margin: auto;
+    max-width: 1440px;
+  }
+  .journal-main,
+  .journal aside,
+  .run-page,
+  .machine-list {
+    padding: clamp(20px, 2.5vw, 36px);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .machine-list {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--border);
+  }
+  .journal aside {
+    background: var(--card);
+    border-left: 1px solid var(--border);
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 14px;
+  }
+  .open-run {
+    padding: 10px 24px;
+    color: var(--primary-foreground);
+    background: var(--primary);
+    border-radius: 5px;
+    font-weight: 650;
+  }
+  .open-run:hover {
+    opacity: 0.9;
+  }
+  .open-run + a:hover,
+  .actions a:hover,
+  .sheet a:hover {
+    text-decoration: underline;
+  }
+  h1 {
+    font-size: clamp(26px, 2.6vw, 34px);
+    line-height: 1.25;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+  }
+  h2 {
+    font-size: 21px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+  }
+  .filters {
+    gap: clamp(14px, 2.6vw, 42px);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 650;
+    flex-wrap: wrap;
+  }
+  .filters span {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    margin-left: 4px;
+  }
+  .filters button {
+    cursor: pointer;
+    padding: 12px 0;
+    border-bottom: 2px solid transparent;
+  }
+  .filters button[aria-pressed="true"],
+  .filters button:hover {
+    color: var(--link);
+    border-color: currentColor;
+  }
+  .journal-row {
+    display: grid;
+    grid-template-columns: 1.45fr 1.15fr 0.8fr 0.87fr;
+    gap: 16px;
+    width: 100%;
+    align-items: center;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    padding: 17px 14px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .journal-row strong {
+    font-weight: 650;
+  }
+  .journal-row small {
+    display: none;
+  }
+  .journal-row:not(.labels) > span:nth-last-child(-n + 2) {
+    font-size: 13px;
+  }
+  .labels,
+  .hint,
+  .identifier,
+  .fields dt,
+  .table-heading p {
     color: var(--muted-foreground);
     font-size: 13px;
+  }
+  .labels {
+    cursor: auto;
     font-weight: 600;
+    padding-block: 12px;
+  }
+  .journal-row:hover {
+    background: color-mix(in oklch, var(--muted) 55%, transparent);
+  }
+  .journal-row[aria-pressed="true"] {
+    background: var(--muted);
+  }
+  .state {
+    font-weight: 600;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .state::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+  }
+  .state[data-state="running"] {
+    color: var(--chart-2);
+  }
+  .state[data-state="succeeded"] {
+    color: var(--link);
+  }
+  .state[data-state="failed"] {
+    color: var(--destructive);
+  }
+  .state[data-state$="overdue"] {
+    color: var(--warning);
+  }
+  .state[data-state="pending"] {
+    color: var(--muted-foreground);
+  }
+  .detail-heading,
+  .fields > div,
+  .table-heading {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .detail-heading .state {
+    font-size: 16px;
+  }
+  .identifier,
+  .detail-heading .hint {
+    margin-top: 7px;
+  }
+  .run-page {
+    max-width: 1360px;
+    margin: auto;
+  }
+  .run-page > a {
+    display: inline-block;
+  }
+  .detail-grid h2 {
+    margin-bottom: 18px;
+  }
+  .detail-grid :where(thead) th {
+    overflow-wrap: normal;
+    font-size: 13px;
+  }
+  .detail-grid tbody {
+    font-size: 13px;
+  }
+  .detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 2.35fr) minmax(285px, 1fr);
+    gap: clamp(24px, 3vw, 48px);
+    margin-top: 36px;
+  }
+  .detail-grid > section {
+    min-width: 0;
+  }
+  .journal aside h2 {
+    font-size: 23px;
+  }
+  .journal aside h3 {
+    font-size: 17px;
+    font-weight: 750;
+  }
+  .journal aside hr {
+    margin: 26px 0;
+  }
+  .journal aside .state {
+    margin: 20px 0 7px;
+  }
+  .journal aside a {
+    display: block;
+    width: fit-content;
+    margin-top: 16px;
   }
 
-  .directory a {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    font-weight: 500;
+  .fields {
+    font-size: 14px;
+    margin-top: 12px;
   }
-
-  .directory :where(a) svg {
-    margin-top: 2px;
+  .fields > div {
+    border-top: 1px solid var(--border);
+    padding: 12px 0;
+    align-items: baseline;
   }
-
-  .directory a:hover {
-    background: var(--border);
+  .fields dd {
+    text-align: right;
+    margin-left: auto;
+    max-width: 100%;
+    font-variant-numeric: tabular-nums;
   }
-
-  .directory a[aria-current] {
-    background: var(--sidebar-accent);
+  .metrics,
+  .sheet {
+    background: var(--card);
+    border-radius: 7px;
   }
-
-  .workspace small,
+  .metrics > * + * {
+    border-left: 1px solid var(--border);
+  }
+  .registry {
+    overflow-wrap: anywhere;
+  }
+  .task-name button {
+    cursor: pointer;
+  }
   .registry small {
     display: block;
     margin-top: 4px;
     color: var(--muted-foreground);
     font-size: 13px;
     font-weight: 400;
-  }
-
-  .overview,
-  .run-page {
-    width: min(100%, 980px);
-    min-width: 0;
-    margin: 0 auto;
-    padding: 42px clamp(24px, 4vw, 52px) 54px;
-  }
-
-  .overview h1,
-  .registry h1,
-  .run-page h1 {
-    font-size: clamp(28px, 3vw, 35px);
-    font-weight: 650;
-    letter-spacing: -0.04em;
-    line-height: 1.2;
-  }
-
-  .overview h2 {
-    font-size: 20px;
-    font-weight: 600;
-    letter-spacing: -0.025em;
-  }
-
-  .identifier,
-  .table-heading p,
-  .hint,
-  .fields dt,
-  .condition p {
-    color: var(--muted-foreground);
-  }
-
-  .identifier {
-    margin-top: 6px;
-  }
-
-  .condition,
-  .fields,
-  .sheet {
-    background: var(--card);
-    border-radius: 15px;
-  }
-
-  .state {
-    align-items: flex-start;
-  }
-
-  .state svg {
-    margin-top: 1px;
-  }
-
-  .condition {
-    margin-top: 28px;
-    padding: 18px 20px;
-  }
-
-  .condition .state {
-    gap: 13px;
-    font-size: 18px;
-    font-weight: 600;
-  }
-
-  .condition svg {
-    width: 23px;
-    height: 23px;
-  }
-
-  .condition p {
-    margin: 5px 0 0 36px;
-  }
-
-  .section-title,
-  .table-heading,
-  .fields > div {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .section-title,
-  .table-heading {
-    align-items: center;
-    flex-wrap: wrap;
-  }
-
-  .section-title button,
-  .fields a,
-  .actions a {
-    color: var(--link);
-    font-weight: 500;
-  }
-
-  .section-title button,
-  .task-name button {
-    min-height: 44px;
-    cursor: pointer;
-  }
-
-  :is(.section-title, .task-name) button[aria-expanded="true"] svg {
-    transform: rotate(90deg);
-  }
-
-  .fields {
-    padding: 0 20px;
-  }
-
-  .fields > div {
-    align-items: baseline;
-    padding: 12px 0;
-  }
-
-  .fields > div + div {
-    border-top: 1px solid var(--border);
-  }
-
-  .fields dd {
-    max-width: 65%;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .fields a:hover,
-  .sheet a:hover,
-  .section-title button:hover {
-    color: var(--link);
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
 
   .registry {
@@ -466,64 +469,86 @@
     margin-top: 10px;
   }
 
-  .hint {
-    font-size: 13px;
+  @media (width < 1100px) {
+    .detail-grid h2 {
+      margin-bottom: 18px;
+    }
+    .detail-grid :where(thead) th {
+      overflow-wrap: normal;
+      font-size: 13px;
+    }
+    .detail-grid tbody {
+      font-size: 13px;
+    }
+    .detail-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .journal-row {
+      gap: 10px;
+      padding-inline: 8px;
+    }
   }
-
-  .directory .hint,
-  .workspace aside > .hint {
-    margin: 12px;
+  @media (width < 960px) {
+    .journal {
+      display: block;
+    }
+    .journal aside {
+      min-height: 0;
+      border-left: 0;
+      margin-bottom: 24px;
+    }
+    .journal-main {
+      padding-bottom: 24px;
+    }
   }
-
   @media (width < 48rem) {
     .toolbar {
-      grid-template-columns: minmax(0, 1fr) auto;
-      padding: 12px 16px;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 8px 16px;
     }
-
     .views {
-      grid-row: 2;
-      grid-column: 1 / -1;
+      order: 3;
+      flex: 1 0 100%;
     }
-
     .views a {
       flex: 1;
-      min-width: 0;
-      min-height: 44px;
     }
-
-    .brand {
-      font-size: 18px;
-    }
-
-    .workspace {
-      display: block;
-    }
-
-    .workspace aside {
-      padding: 14px 16px 0;
-      background: transparent;
-      border: 0;
-    }
-
-    .directory {
-      display: none;
-    }
-
-    .job-picker {
-      display: block;
-      width: 100%;
-      min-height: 44px;
-      padding: 8px 12px;
-      cursor: pointer;
-      background: var(--card);
-      border-radius: 10px;
-    }
-
-    .overview,
+    .journal-main,
+    .journal aside,
+    .machine-list,
     .registry,
     .run-page {
-      padding: 26px 16px;
+      padding: 22px 16px;
+    }
+    .journal-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      font-size: 13px;
+    }
+    .journal-row strong,
+    .journal-row > span:first-of-type {
+      grid-column: 1 / -1;
+    }
+    .labels {
+      display: none;
+    }
+    .journal-row small {
+      display: block;
+      color: var(--muted-foreground);
+      font: 11px var(--font-sans);
+      margin-bottom: 4px;
+    }
+    .filters {
+      font-size: 12px;
+      gap: 12px;
+    }
+    .filters span {
+      margin-left: 0;
+      font-size: 10px;
+    }
+    .metrics > * + * {
+      border-left: 0;
+      border-top: 1px solid var(--border);
     }
 
     .table-heading {
@@ -574,20 +599,6 @@
       display: grid;
       flex: 0 0 44px;
       place-items: center;
-    }
-
-    .fields > div {
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .fields dd {
-      max-width: 100%;
-      margin-left: auto;
-    }
-
-    .condition p {
-      margin-left: 0;
     }
 
     .sheet {

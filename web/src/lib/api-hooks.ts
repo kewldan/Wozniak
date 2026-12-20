@@ -5,7 +5,9 @@ import {
   getJob,
   getJobRuns,
   getJobs,
+  getJobTrend,
   getRun,
+  getRunMetrics,
 } from "./api-client";
 
 const options = {
@@ -38,4 +40,18 @@ export function useRun(runId: string) {
 
 export function useHosts() {
   return useSWR("hosts", getHosts, options);
+}
+
+export function useRunMetrics(runId: string) {
+  return useSWR(["run-metrics", runId], ([, id]) => getRunMetrics(id), {
+    ...options,
+    keepPreviousData: false,
+  });
+}
+
+export function useJobTrend(jobId: string) {
+  return useSWR(["job-trend", jobId], ([, id]) => getJobTrend(id), {
+    ...options,
+    keepPreviousData: false,
+  });
 }

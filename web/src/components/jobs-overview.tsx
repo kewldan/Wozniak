@@ -2,14 +2,21 @@
 
 import { Search } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+
 import { useState } from "react";
-import { JobDetails } from "@/app/jobs/[jobId]/job-details";
 import { useJobs } from "@/lib/api-hooks";
+import { formatRunDuration, formatTime } from "@/lib/format-monitoring";
 import { issue, type Job, orderJobs, reason, shortTime } from "@/lib/job-view";
 import { HostsSection } from "./hosts";
 import { JobTable } from "./job-table";
-import { PageMessage, RequestError, statusAppearance } from "./monitoring";
+import {
+  isLateFinish,
+  LateMark,
+  PageMessage,
+  RequestError,
+  StatusBadge,
+  statusAppearance,
+} from "./monitoring";
 
 const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`;
 
@@ -44,120 +51,157 @@ function JobSearch({
   );
 }
 
-export function JobsOverview({ jobId }: { jobId?: string }) {
+export function JobsOverview() {
   const { data, error, isLoading, mutate } = useJobs();
-  const router = useRouter();
   const [query, setQuery] = useState("");
-  const [initialId, setInitialId] = useState<string>();
-  const jobs = orderJobs(data?.items ?? []);
-  const selectedId =
-    jobId ??
-    (jobs.some((job) => job.id === initialId) ? initialId : jobs[0]?.id);
-  if (!jobId && selectedId && initialId !== selectedId) {
-    setInitialId(selectedId);
-  }
-
-  const shown = filterJobs(jobs, query);
+  const [filter, setFilter] = useState(0);
+  const [selected, setSelected] = useState<string>();
+  const jobs = filterJobs(orderJobs(data?.items ?? []), query);
   const groups = [
-    { label: "Сбои и просрочки", jobs: shown.filter(issue) },
-    { label: "Остальные задачи", jobs: shown.filter((job) => !issue(job)) },
+    { name: "Все", items: jobs },
+    { name: "Требуют внимания", items: jobs.filter(issue) },
+    { name: "В работе", items: jobs.filter((j) => j.state === "running") },
   ];
-
+  const shown = groups[filter].items;
+  const current = shown.find((j) => j.id === selected) ?? shown[0];
   return (
-    <div className="workspace">
-      <aside aria-label="Задачи">
-        {jobs.length > 0 && (
+    <div className="journal">
+      <div className="journal-main">
+        <div className="table-heading">
+          <h1>Задачи</h1>
+          <JobSearch query={query} onChange={setQuery} />
+        </div>
+        {error && (
+          <RequestError error={error} retry={() => mutate()} stale={!!data} />
+        )}
+        {!error && isLoading && (
+          <PageMessage>Загрузка списка задач…</PageMessage>
+        )}
+        {data && (
           <>
-            <select
-              className="job-picker"
-              aria-label="Выбрать задачу"
-              value={
-                jobs.some((job) => job.id === selectedId) ? selectedId : ""
-              }
-              onChange={(event) => router.push(jobPath(event.target.value))}
-            >
-              <option disabled value="">
-                Выберите задачу
-              </option>
-              {jobs.map((job) => (
-                <option key={job.id} value={job.id}>
-                  {job.name} · {statusAppearance[job.state].label}
-                </option>
+            <div className="filters">
+              {groups.map(({ name, items }, index) => (
+                <button
+                  type="button"
+                  key={name}
+                  aria-pressed={filter === index}
+                  onClick={() => setFilter(index)}
+                >
+                  {name} <span>{items.length}</span>
+                </button>
               ))}
-            </select>
-            <div className="directory">
-              <JobSearch query={query} onChange={setQuery} />
-              {shown.length === 0 && <p className="hint">Нет совпадений</p>}
-              {groups.map(({ label, jobs }) =>
-                jobs.length > 0 ? (
-                  <section key={label}>
-                    <h2>
-                      {label} <span>{jobs.length}</span>
-                    </h2>
-                    <ul>
-                      {jobs.map((job) => {
-                        const { icon: Icon, label } =
-                          statusAppearance[job.state];
-                        return (
-                          <li key={job.id}>
-                            <Link
-                              href={jobPath(job.id)}
-                              aria-current={
-                                selectedId === job.id ? "page" : undefined
-                              }
-                            >
-                              <Icon aria-hidden="true" />
-                              <span>
-                                {job.name}
-                                <small>
-                                  {label}
-                                  {data &&
-                                    ` · ${shortTime(job.state_since, data.server_time)}`}
-                                </small>
-                              </span>
-                            </Link>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                ) : null,
-              )}
             </div>
+            {shown.length === 0 ? (
+              <PageMessage>
+                {data.items.length
+                  ? "Нет подходящих задач."
+                  : "Задачи пока не настроены."}
+              </PageMessage>
+            ) : (
+              <div className="journal-list">
+                <div className="journal-row labels">
+                  <span>Задача</span>
+                  <span>Состояние</span>
+                  <span>Последний запуск (UTC)</span>
+                  <span>Старт не позже (UTC)</span>
+                </div>
+                {shown.map((job) => (
+                  <button
+                    type="button"
+                    className="journal-row"
+                    key={job.id}
+                    aria-pressed={current === job}
+                    onClick={() => {
+                      setSelected(job.id);
+                      if (window.matchMedia("(max-width: 959px)").matches)
+                        document.getElementById("inspector")?.focus();
+                    }}
+                  >
+                    <strong>{job.name}</strong>
+                    <span>
+                      <StatusBadge state={job.state} />
+                      {isLateFinish(job.last_run) && (
+                        <LateMark>Завершено с опозданием</LateMark>
+                      )}
+                    </span>
+                    <span>
+                      <small>Последний запуск (UTC)</small>
+                      {job.last_run?.started_at
+                        ? shortTime(job.last_run.started_at, data.server_time)
+                        : "—"}
+                    </span>
+                    <span>
+                      <small>Старт не позже (UTC)</small>
+                      {shortTime(job.next_start_due_at, data.server_time)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
-        {error && selectedId && (
-          <p className="hint" role="status">
-            Список задач не обновился.
-          </p>
-        )}
-      </aside>
-      <div className="overview space-y-8">
-        {selectedId ? (
-          <JobDetails
-            key={selectedId}
-            jobId={selectedId}
-            serverTime={data?.server_time}
-            showHistory={Boolean(jobId)}
-          />
-        ) : (
-          <>
-            <h1>Задачи</h1>
-            {error && <RequestError error={error} retry={() => mutate()} />}
-            {!error && isLoading && (
-              <PageMessage>Загрузка списка задач…</PageMessage>
-            )}
-            {!error && data && (
-              <PageMessage>Задачи пока не настроены.</PageMessage>
-            )}
-          </>
-        )}
-        {!jobId && <HostsSection hideError={Boolean(error)} />}
+      </div>
+      {current && <Inspector job={current} />}
+      <div className="machine-list">
+        <HostsSection hideError={!!error} />
       </div>
     </div>
   );
 }
-
+function Inspector({ job }: { job: Job }) {
+  const run = job.last_run;
+  return (
+    <aside id="inspector" tabIndex={-1} aria-label="Выбранная задача">
+      <h2>{job.name}</h2>
+      <p className="identifier">{job.id}</p>
+      <StatusBadge state={job.state} />
+      <p className="hint">
+        Старт не позже {formatTime(job.next_start_due_at)} UTC
+      </p>
+      <hr />
+      <h3>Последний запуск</h3>
+      {run ? (
+        <>
+          <p className="hint">
+            {run.started_at
+              ? `${formatTime(run.started_at)} UTC`
+              : "Старт не получен"}
+          </p>
+          <StatusBadge state={run.status} />
+          {isLateFinish(run) && <LateMark>Завершено с опозданием</LateMark>}
+          {run.message && <p>{run.message}</p>}
+          <dl className="fields">
+            <div>
+              <dt>Код выхода</dt>
+              <dd>{run.exit_code ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Длительность</dt>
+              <dd>{formatRunDuration(run)}</dd>
+            </div>
+            <div>
+              <dt>
+                {run.finished_at ? "Завершение" : "Срок завершения"} (UTC)
+              </dt>
+              <dd>{formatTime(run.finished_at ?? run.finish_due_at)}</dd>
+            </div>
+          </dl>
+          <Link
+            className="open-run"
+            href={`/runs/${encodeURIComponent(run.run_id)}`}
+          >
+            Открыть запуск
+          </Link>
+        </>
+      ) : (
+        <p>Запусков пока нет.</p>
+      )}
+      <Link className="text-link font-semibold" href={jobPath(job.id)}>
+        История запусков
+      </Link>
+    </aside>
+  );
+}
 export function JobsTable() {
   const { data, error, isLoading, mutate } = useJobs();
   const [query, setQuery] = useState("");

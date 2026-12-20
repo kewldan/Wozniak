@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { JobsOverview } from "@/components/jobs-overview";
+import { JobDetails } from "./job-details";
 
 export default function JobPage({ params }: PageProps<"/jobs/[jobId]">) {
   return (
@@ -13,5 +13,5 @@ async function JobPageContent({
   params,
 }: Pick<PageProps<"/jobs/[jobId]">, "params">) {
   const { jobId } = await params;
-  return <JobsOverview jobId={jobId} />;
+  return <JobDetails key={jobId} jobId={jobId} />;
 }

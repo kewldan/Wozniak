@@ -28,7 +28,7 @@ function TasksLinks({ pathname }: { pathname?: string }) {
     <nav className="views" aria-label="Основная навигация">
       <Link href="/" aria-current={overview}>
         <PanelLeft aria-hidden="true" />
-        Обзор
+        Журнал
       </Link>
       <Link
         href="/table"
@@ -92,7 +92,7 @@ export function MockDataBadge() {
       title="Панель собрана с NEXT_PUBLIC_API_MODE=mock и показывает тестовые данные"
       className="demo-label"
     >
-      Демо-данные
+      Демо
     </span>
   );
 }
@@ -109,7 +109,7 @@ export function ThemeToggle() {
       aria-pressed={dark}
       title={dark ? "Включить светлую тему" : "Включить тёмную тему"}
       disabled={!mounted}
-      className="text-muted-foreground hover:bg-muted hover:text-foreground inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg max-md:size-11"
+      className="inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-white/10 max-md:size-11"
       onClick={() => setTheme(dark ? "light" : "dark")}
     >
       <Moon aria-hidden="true" className="size-4 dark:hidden" />

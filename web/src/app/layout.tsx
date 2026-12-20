@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/manrope";
+import "@fontsource/ibm-plex-mono/400.css";
 import "./globals.css";
 import Link from "next/link";
 import { ThemeProvider } from "next-themes";
