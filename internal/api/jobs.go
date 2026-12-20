@@ -197,6 +197,7 @@ func jobToAPI(view store.JobView, now time.Time) apigen.Job {
 }
 
 func runToAPI(run store.Run, settings monitor.Settings, now time.Time) apigen.Run {
+	run.StartHost, run.FinishHost = nonBlankHost(run.StartHost), nonBlankHost(run.FinishHost)
 	state := monitor.EvaluateRun(run.Monitor(), settings, now)
 
 	out := apigen.Run{
@@ -226,6 +227,7 @@ func runToAPI(run store.Run, settings monitor.Settings, now time.Time) apigen.Ru
 }
 
 func runDetailToAPI(run store.Run, settings monitor.Settings, now time.Time) apigen.RunDetail {
+	run.StartHost, run.FinishHost = nonBlankHost(run.StartHost), nonBlankHost(run.FinishHost)
 	state := monitor.EvaluateRun(run.Monitor(), settings, now)
 
 	out := apigen.RunDetail{

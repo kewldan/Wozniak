@@ -469,3 +469,51 @@ func TestRunHostFallbackWithoutStartHost(t *testing.T) {
 		t.Errorf("start.host = %v, want null", detail.Start.Host)
 	}
 }
+
+// Rows written before normalization may still contain blank host names.
+func TestEmptyRunHosts(t *testing.T) {
+	now := time.Now().UTC()
+	for _, tc := range []struct {
+		name                            string
+		start, finish                   *string
+		wantStart, wantFinish, wantHost string
+	}{
+		{"empty start", ptr(""), ptr("m3105"), "", "m3105", "m3105"},
+		{"blank start", ptr("  "), ptr("m3105"), "", "m3105", "m3105"},
+		{"empty finish", ptr("vm-01"), ptr(""), "vm-01", "", "vm-01"},
+		{"no finish host", ptr(""), nil, "", "", ""},
+		{"both empty", ptr(""), ptr(""), "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := store.Run{
+				StartHost: tc.start, FinishHost: tc.finish,
+				StartOccurredAt: &now, StartReceivedAt: &now,
+				FinishOccurredAt: &now, FinishReceivedAt: &now,
+				ExitCode: ptr(int16(0)),
+			}
+			settings := testJob().Settings()
+			item := runToAPI(run, settings, now)
+			detail := runDetailToAPI(run, settings, now)
+			check := func(field string, got *string, want string) {
+				t.Helper()
+				if got == nil {
+					if want != "" {
+						t.Errorf("%s = null, want %q", field, want)
+					}
+				} else if want == "" {
+					t.Errorf("%s = %q, want null", field, *got)
+				} else if *got != want {
+					t.Errorf("%s = %q, want %q", field, *got, want)
+				}
+			}
+			check("run.host", item.Host, tc.wantHost)
+			check("run.start_host", item.StartHost, tc.wantStart)
+			check("run.finish_host", item.FinishHost, tc.wantFinish)
+			check("detail.host", detail.Host, tc.wantHost)
+			check("detail.start_host", detail.StartHost, tc.wantStart)
+			check("detail.finish_host", detail.FinishHost, tc.wantFinish)
+			check("start.host", detail.Start.Host, tc.wantStart)
+			check("finish.host", detail.Finish.Host, tc.wantFinish)
+		})
+	}
+}
