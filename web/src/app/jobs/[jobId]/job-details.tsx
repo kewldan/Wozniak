@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api-client";
 import { useJob, useJobRuns } from "@/lib/api-hooks";
 import {
+  formatEndTime,
   formatInterval,
   formatRunDuration,
   formatTime,
@@ -53,38 +54,32 @@ export function JobDetails({ jobId }: { jobId: string }) {
             </div>
           </div>
           <JobTrendCharts jobId={jobId} parentFailed={!!error} />
-          <div className="detail-grid">
-            <RunHistory jobId={jobId} hasJobError={!!error} />
-            <section className="space-y-3">
-              <h2>Параметры задачи</h2>
-              <dl className="fields">
-                <div>
-                  <dt>Старт не позже (UTC)</dt>
-                  <dd>{formatTime(job.next_start_due_at)}</dd>
-                </div>
-                <div>
-                  <dt>Интервал запуска</dt>
-                  <dd>{formatInterval(job.settings.start_interval_seconds)}</dd>
-                </div>
-                <div>
-                  <dt>Допустимая длительность</dt>
-                  <dd>{formatInterval(job.settings.max_duration_seconds)}</dd>
-                </div>
-                <div>
-                  <dt>Запас до просрочки старта</dt>
-                  <dd>{formatInterval(job.settings.start_grace_seconds)}</dd>
-                </div>
-                <div>
-                  <dt>Запас до просрочки завершения</dt>
-                  <dd>
-                    {job.settings.finish_grace_seconds == null
-                      ? "—"
-                      : formatInterval(job.settings.finish_grace_seconds)}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          </div>
+          <section className="space-y-3">
+            <h2>Параметры задачи</h2>
+            <dl className="job-settings">
+              <div>
+                <dt>Интервал запуска</dt>
+                <dd>{formatInterval(job.settings.start_interval_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Допустимая длительность</dt>
+                <dd>{formatInterval(job.settings.max_duration_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Запас на старт</dt>
+                <dd>{formatInterval(job.settings.start_grace_seconds)}</dd>
+              </div>
+              <div>
+                <dt>Запас на завершение</dt>
+                <dd>
+                  {job.settings.finish_grace_seconds == null
+                    ? "—"
+                    : formatInterval(job.settings.finish_grace_seconds)}
+                </dd>
+              </div>
+            </dl>
+          </section>
+          <RunHistory jobId={jobId} hasJobError={!!error} />
         </>
       )}
     </article>
@@ -127,14 +122,14 @@ function RunHistory({
         <PageMessage>У этой задачи пока нет запусков.</PageMessage>
       )}
       {data && data.items.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="history">
           <table
             role="table"
             className="responsive-table w-full text-left text-sm"
           >
             <thead
               role="rowgroup"
-              className="text-muted-foreground sr-only border-b md:not-sr-only"
+              className="text-muted-foreground sr-only border-b lg:not-sr-only"
             >
               <tr role="row">
                 <th
@@ -210,7 +205,12 @@ function RunHistory({
                   </td>
                   <td role="cell" className="px-2 py-4 tabular-nums">
                     <MobileColumnLabel>Завершение (UTC)</MobileColumnLabel>
-                    {formatTime(run.finished_at)}
+                    <time
+                      dateTime={run.finished_at ?? undefined}
+                      title={formatTime(run.finished_at)}
+                    >
+                      {formatEndTime(run.started_at, run.finished_at)}
+                    </time>
                   </td>
                   <td role="cell" className="px-2 py-4 tabular-nums">
                     <MobileColumnLabel>Длительность</MobileColumnLabel>
@@ -223,7 +223,7 @@ function RunHistory({
                   <td
                     role="cell"
                     data-full-width
-                    className="text-muted-foreground w-1/4 min-w-40 px-5 py-4 wrap-anywhere"
+                    className="text-muted-foreground px-2 py-4 wrap-anywhere"
                   >
                     <MobileColumnLabel>Пояснение</MobileColumnLabel>
                     {run.message || "—"}

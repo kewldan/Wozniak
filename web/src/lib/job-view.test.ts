@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { formatEndTime } from "./format-monitoring";
 import { deadline, issue, orderJobs, relative, shortTime } from "./job-view";
 import { mockJobs } from "./mocks";
 
@@ -44,4 +45,12 @@ test("unknown durations stay last in either sort direction", () => {
     assert.equal(sorted.at(-1)?.last_run?.duration_ms ?? null, null);
     assert.ok(sorted[0].last_run?.duration_ms);
   }
+});
+
+test("finish time only omits the date within the same UTC day", () => {
+  const start = "2026-11-20T23:59:58Z";
+  assert.equal(formatEndTime(start, "2026-11-20T23:59:59Z"), "23:59:59");
+  assert.match(formatEndTime(start, "2026-11-21T00:00:01Z"), /^21 .*00:00:01$/);
+  assert.match(formatEndTime(null, start), /^20 .*23:59:58$/);
+  assert.equal(formatEndTime(start, null), "—");
 });

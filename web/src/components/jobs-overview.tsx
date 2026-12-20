@@ -5,7 +5,11 @@ import Link from "next/link";
 
 import { useState } from "react";
 import { useJobs } from "@/lib/api-hooks";
-import { formatRunDuration, formatTime } from "@/lib/format-monitoring";
+import {
+  formatEndTime,
+  formatRunDuration,
+  formatTime,
+} from "@/lib/format-monitoring";
 import { issue, type Job, orderJobs, reason, shortTime } from "@/lib/job-view";
 import { HostsSection } from "./hosts";
 import { JobTable } from "./job-table";
@@ -113,7 +117,7 @@ export function JobsOverview() {
                     aria-pressed={current === job}
                     onClick={() => {
                       setSelected(job.id);
-                      if (window.matchMedia("(max-width: 959px)").matches)
+                      if (window.matchMedia("(width < 1080px)").matches)
                         document.getElementById("inspector")?.focus();
                     }}
                   >
@@ -183,7 +187,12 @@ function Inspector({ job }: { job: Job }) {
               <dt>
                 {run.finished_at ? "Завершение" : "Срок завершения"} (UTC)
               </dt>
-              <dd>{formatTime(run.finished_at ?? run.finish_due_at)}</dd>
+              <dd>
+                {formatEndTime(
+                  run.started_at,
+                  run.finished_at ?? run.finish_due_at,
+                )}
+              </dd>
             </div>
           </dl>
           <Link

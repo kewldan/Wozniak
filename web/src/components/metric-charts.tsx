@@ -168,8 +168,8 @@ export function JobTrendCharts({
               }
             />
           ) : (
-            <div className="bg-card rounded-xl border p-4">
-              <h3 className="font-medium">Пиковая память</h3>
+            <div className="min-w-0 p-5">
+              <h3 className="text-lg font-bold">Пиковая память</h3>
               <p className="text-muted-foreground mt-2 text-sm">
                 За эти запуски нет замеров памяти.
               </p>
@@ -218,7 +218,9 @@ function MetricChart({
             ? formatInterval(Math.round(peak))
             : `${axisNumber.format(peak)} ${unit === "% одного ядра" ? "%" : unit}`}
         </span>
-        <span className="text-muted-foreground w-full text-xs">{unit}</span>
+        <span className="text-muted-foreground w-full text-xs">
+          {unit === "с" ? "Секунды" : unit}
+        </span>
       </figcaption>
       <div className="h-44">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>

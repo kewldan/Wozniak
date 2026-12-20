@@ -127,7 +127,7 @@ export function MobileColumnLabel({ children }: { children: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className="text-muted-foreground mb-1 block text-xs font-medium md:hidden"
+      className="text-muted-foreground mb-1 block text-xs font-medium lg:hidden"
     >
       {children}
     </span>

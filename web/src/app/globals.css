@@ -137,7 +137,7 @@
   }
 }
 
-@media (width < 48rem) {
+@media (width < 64rem) {
   .responsive-table,
   .responsive-table tbody {
     display: block;
@@ -148,7 +148,7 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem 1rem;
-    padding: 0.875rem 1rem;
+    padding: 1rem 0;
   }
 
   .responsive-table tbody :is(th, td) {
@@ -156,10 +156,12 @@
     width: auto;
     padding: 0;
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
   }
 
-  .responsive-table tbody :is(th, [data-full-width]) {
+  .responsive-table
+    tbody
+    :is(th, [data-full-width], td:nth-child(2), td:nth-child(3)) {
     grid-column: 1 / -1;
   }
 }

@@ -82,7 +82,7 @@ export function JobTable({
       </div>
       <div className="sheet">
         <table role="table" aria-label="Состояние задач">
-          <thead role="rowgroup" className="sr-only md:not-sr-only">
+          <thead role="rowgroup" className="sr-only lg:not-sr-only">
             <tr role="row">
               {columns.map((title, i) => (
                 <th
@@ -99,7 +99,7 @@ export function JobTable({
                 >
                   <button
                     type="button"
-                    className="hidden md:inline-flex"
+                    className="hidden lg:inline-flex"
                     onClick={() =>
                       setSort({
                         column: i,
@@ -110,7 +110,7 @@ export function JobTable({
                     {title}
                     {sort.column === i && <Arrow aria-hidden="true" />}
                   </button>
-                  <span className="md:hidden">{title}</span>
+                  <span className="lg:hidden">{title}</span>
                 </th>
               ))}
             </tr>

@@ -16,6 +16,25 @@
     align-items: center;
     gap: 10px;
   }
+  .state,
+  .registry small,
+  :where(.journal aside) p {
+    text-wrap: pretty;
+  }
+  .state:not([data-state$="overdue"]),
+  .filters button,
+  .toolbar-clock,
+  .sheet time,
+  .sheet td:nth-child(4),
+  .history time,
+  .journal-row > span:nth-last-child(-n + 2),
+  .detail-grid td:first-child,
+  .fields dd {
+    white-space: nowrap;
+  }
+  .history :where(th, td) {
+    font-size: 13px;
+  }
   .toolbar {
     background: oklch(0.26 0.024 210);
     color: oklch(0.99 0 0);
@@ -107,7 +126,7 @@
   .machine-list {
     padding: clamp(20px, 2.5vw, 36px);
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
   }
   .machine-list {
     grid-column: 1 / -1;
@@ -169,15 +188,21 @@
     color: var(--link);
     border-color: currentColor;
   }
+  .journal-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) max-content max-content;
+    column-gap: 16px;
+  }
   .journal-row {
     display: grid;
-    grid-template-columns: 1.45fr 1.15fr 0.8fr 0.87fr;
-    gap: 16px;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
     width: 100%;
     align-items: center;
     text-align: left;
     border-bottom: 1px solid var(--border);
-    padding: 17px 14px;
+    padding: 17px 10px;
     font-size: 14px;
     cursor: pointer;
   }
@@ -270,7 +295,7 @@
   }
   .detail-grid {
     display: grid;
-    grid-template-columns: minmax(0, 2.35fr) minmax(285px, 1fr);
+    grid-template-columns: minmax(0, 1.8fr) minmax(390px, 1fr);
     gap: clamp(24px, 3vw, 48px);
     margin-top: 36px;
   }
@@ -319,9 +344,7 @@
   .metrics > * + * {
     border-left: 1px solid var(--border);
   }
-  .registry {
-    overflow-wrap: anywhere;
-  }
+
   .task-name button {
     cursor: pointer;
   }
@@ -334,9 +357,9 @@
   }
 
   .registry {
-    max-width: 1280px;
+    max-width: 1440px;
     margin: auto;
-    padding: 44px 4%;
+    padding: 36px 2.5%;
   }
 
   .registry > :first-child:not(:empty) {
@@ -366,7 +389,7 @@
   .sheet table {
     width: 100%;
     text-align: left;
-    table-layout: fixed;
+    table-layout: auto;
   }
 
   .sheet th,
@@ -395,26 +418,9 @@
     color: var(--foreground);
   }
 
-  .sheet th:nth-child(1) {
-    width: 26%;
-  }
-
   .sheet thead th:first-child {
     padding-left: 45px;
   }
-
-  .sheet th:nth-child(2) {
-    width: 23%;
-  }
-
-  .sheet th:nth-child(3) {
-    width: 19%;
-  }
-
-  .sheet th:nth-child(4) {
-    width: 12%;
-  }
-
   .sheet :is(td, th):nth-child(4) {
     text-align: right;
   }
@@ -432,7 +438,7 @@
   .task-name {
     align-items: flex-start;
     gap: 0;
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 600;
   }
 
@@ -450,7 +456,7 @@
   }
 
   .sheet .state + small {
-    padding-left: 28px;
+    padding-left: 15px;
   }
 
   .sheet .extra td {
@@ -469,26 +475,112 @@
     margin-top: 10px;
   }
 
+  .job-settings {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-block: 1px solid var(--border);
+    padding-block: 16px;
+    gap: 16px;
+  }
+  .job-settings dt {
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+  .job-settings dd {
+    margin-top: 5px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  :is(
+    .identifier,
+    h1,
+    h2,
+    .journal-row strong,
+    .task-name a,
+    .fields dd,
+    .sheet .extra td,
+    .machine-list dd,
+    .detail-grid td:last-child,
+    .journal aside p
+  ) {
+    overflow-wrap: anywhere;
+  }
+  :is(
+    .state,
+    .labels,
+    .sheet thead,
+    .detail-grid th,
+    .filters button,
+    .fields dt,
+    .job-settings dt
+  ) {
+    overflow-wrap: normal;
+  }
+  .history tbody tr {
+    border-top: 1px solid var(--border);
+  }
+  .history thead th,
+  .history tbody th,
+  .history td:nth-child(4),
+  .history td:nth-child(5) {
+    white-space: nowrap;
+  }
+
+  .history table :is(td, th):first-child {
+    padding-left: 0;
+  }
+  .history table :is(td, th):last-child {
+    padding-right: 0;
+  }
+  @media (width >= 64rem) {
+    .history td:last-child {
+      width: 26%;
+    }
+    .sheet thead button {
+      white-space: nowrap;
+      font-size: 13px;
+    }
+    .sheet tbody td {
+      font-size: 14px;
+    }
+    .sheet th:first-child {
+      width: 25%;
+    }
+    .sheet th:nth-child(2) {
+      width: 23%;
+    }
+    .sheet th:nth-child(4) {
+      width: 12%;
+    }
+  }
+  @media (width < 1200px) {
+    .journal-list {
+      column-gap: 12px;
+    }
+    .journal-row {
+      font-size: 13px;
+    }
+    .labels {
+      font-size: 12px;
+    }
+    .sheet {
+      padding: 0 6px;
+    }
+    .sheet th,
+    .sheet td {
+      padding-inline: 6px;
+    }
+  }
   @media (width < 1100px) {
-    .detail-grid h2 {
-      margin-bottom: 18px;
-    }
-    .detail-grid :where(thead) th {
-      overflow-wrap: normal;
-      font-size: 13px;
-    }
-    .detail-grid tbody {
-      font-size: 13px;
-    }
     .detail-grid {
       grid-template-columns: minmax(0, 1fr);
     }
     .journal-row {
-      gap: 10px;
+      row-gap: 10px;
       padding-inline: 8px;
     }
   }
-  @media (width < 960px) {
+  @media (width < 1080px) {
     .journal {
       display: block;
     }
@@ -520,6 +612,9 @@
     .registry,
     .run-page {
       padding: 22px 16px;
+    }
+    .journal-list {
+      display: block;
     }
     .journal-row {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -560,7 +655,11 @@
     .table-heading .job-search {
       width: auto;
     }
-
+  }
+  @media (width < 64rem) {
+    .job-settings {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
     .mobile-sort,
     .mobile-sort label {
       display: flex;
@@ -623,6 +722,7 @@
       text-align: left;
     }
 
+    .sheet tbody td:nth-child(2),
     .sheet tbody th,
     .sheet .extra td {
       grid-column: 1 / -1;
@@ -633,7 +733,61 @@
     }
   }
 
+  @media (width < 36rem) {
+    .detail-grid table,
+    .detail-grid tbody {
+      display: block;
+    }
+    .detail-grid thead {
+      display: none;
+    }
+    .detail-grid tr {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 5px;
+      padding: 14px 0;
+    }
+    .detail-grid tr > * {
+      padding: 0;
+    }
+    .detail-grid tr th {
+      grid-row: 1;
+    }
+    .job-settings {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    .job-settings > div {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 4px;
+    }
+    .job-settings dd {
+      margin: 0;
+    }
+    .fields > div {
+      gap: 4px;
+    }
+    .fields dd {
+      margin-left: 0;
+    }
+  }
   @media (width <= 26rem) {
+    .journal-row > span:nth-last-child(-n + 2) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      justify-content: space-between;
+    }
+    .journal-row small {
+      margin: 0;
+    }
+    .filters {
+      justify-content: space-between;
+      gap: 4px;
+    }
     .toolbar {
       gap: 6px;
       padding-inline: 12px;
@@ -653,7 +807,8 @@
       font-size: 16px;
     }
 
-    .sheet tbody tr {
+    .sheet tbody tr,
+    .journal-row {
       grid-template-columns: minmax(0, 1fr);
     }
   }
