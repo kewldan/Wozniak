@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -33,6 +34,32 @@ type MetricsReader interface {
 	RunMetrics(ctx context.Context, runID uuid.UUID) (store.RunMetrics, error)
 	JobTrend(ctx context.Context, jobID string, limit int) ([]store.ListJobTrendRow, error)
 	JobStats(ctx context.Context, jobID string, size store.BucketSize, from, to time.Time) ([]store.StatsBucket, error)
+}
+
+// Generated numeric fields cannot distinguish omitted or null values from zero.
+func validateResourceFields(raw json.RawMessage) error {
+	var fields struct {
+		CPUTimeMs        *int64 `json:"cpu_time_ms"`
+		PeakRSSBytes     *int64 `json:"peak_rss_bytes"`
+		SampleIntervalMs *int   `json:"sample_interval_ms"`
+		Samples          []struct {
+			OffsetMs  *int64 `json:"offset_ms"`
+			CPUTimeMs *int64 `json:"cpu_time_ms"`
+			RSSBytes  *int64 `json:"rss_bytes"`
+		} `json:"samples"`
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return errors.New("resources are malformed")
+	}
+	if fields.CPUTimeMs == nil || fields.PeakRSSBytes == nil || fields.SampleIntervalMs == nil || fields.Samples == nil {
+		return errors.New("resources require cpu_time_ms, peak_rss_bytes, sample_interval_ms and samples")
+	}
+	for i, s := range fields.Samples {
+		if s.OffsetMs == nil || s.CPUTimeMs == nil || s.RSSBytes == nil {
+			return fmt.Errorf("resources.samples[%d] requires offset_ms, cpu_time_ms and rss_bytes", i)
+		}
+	}
+	return nil
 }
 
 func resourceUsage(in apigen.ResourceUsage) (*store.ResourceUsage, error) {

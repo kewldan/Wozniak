@@ -112,6 +112,19 @@ func TestEventFinishWithResources(t *testing.T) {
 	}
 }
 
+func TestEventFinishAllowsZeroResources(t *testing.T) {
+	for _, samples := range []string{`[]`, `[{"offset_ms":0,"cpu_time_ms":0,"rss_bytes":0}]`} {
+		body := finishWithResources(`{"cpu_time_ms":0,"peak_rss_bytes":0,"sample_interval_ms":5000,"samples":` + samples + `}`)
+		recorder := &fakeRecorder{}
+		if rec := postEvent(t, recorder, body); rec.Code != http.StatusCreated {
+			t.Fatalf("samples %s: %d %s", samples, rec.Code, rec.Body)
+		}
+		if recorder.inputs[0].Resources == nil {
+			t.Fatal("missing resources")
+		}
+	}
+}
+
 func TestEventFinishRejectsBadResources(t *testing.T) {
 	sample := func(offset, cpu int) string {
 		return fmt.Sprintf(`{"offset_ms": %d, "cpu_time_ms": %d, "rss_bytes": 1}`, offset, cpu)
@@ -126,19 +139,34 @@ func TestEventFinishRejectsBadResources(t *testing.T) {
 	}
 
 	for name, resources := range map[string]string{
-		"interval too small":   usage(99),
-		"interval too large":   usage(maxSampleIntervalMs + 1),
-		"negative total":       `{"cpu_time_ms": -1, "peak_rss_bytes": 1, "sample_interval_ms": 1000, "samples": []}`,
-		"negative sample":      usage(1000, `{"offset_ms": 1, "cpu_time_ms": 1, "rss_bytes": -1}`),
-		"offset not increased": usage(1000, sample(10, 1), sample(10, 2)),
-		"cpu decreased":        usage(1000, sample(10, 5), sample(20, 4)),
-		"too many samples":     usage(1000, many...),
+		"null resources":            `null`,
+		"only interval":             `{"sample_interval_ms":5000}`,
+		"missing CPU":               `{"peak_rss_bytes":0,"sample_interval_ms":5000,"samples":[]}`,
+		"missing peak":              `{"cpu_time_ms":0,"sample_interval_ms":5000,"samples":[]}`,
+		"missing interval":          `{"cpu_time_ms":0,"peak_rss_bytes":0,"samples":[]}`,
+		"missing samples":           `{"cpu_time_ms":0,"peak_rss_bytes":0,"sample_interval_ms":5000}`,
+		"null samples":              `{"cpu_time_ms":0,"peak_rss_bytes":0,"sample_interval_ms":5000,"samples":null}`,
+		"empty sample":              usage(5000, `{}`),
+		"missing offset":            usage(5000, `{"cpu_time_ms":0,"rss_bytes":0}`),
+		"missing sample CPU":        usage(5000, `{"offset_ms":0,"rss_bytes":0}`),
+		"missing RSS":               usage(5000, `{"offset_ms":0,"cpu_time_ms":0}`),
+		"null RSS in second sample": usage(5000, sample(1, 0), `{"offset_ms":2,"cpu_time_ms":0,"rss_bytes":null}`),
+		"interval too small":        usage(99),
+		"interval too large":        usage(maxSampleIntervalMs + 1),
+		"negative total":            `{"cpu_time_ms": -1, "peak_rss_bytes": 1, "sample_interval_ms": 1000, "samples": []}`,
+		"negative sample":           usage(1000, `{"offset_ms": 1, "cpu_time_ms": 1, "rss_bytes": -1}`),
+		"offset not increased":      usage(1000, sample(10, 1), sample(10, 2)),
+		"cpu decreased":             usage(1000, sample(10, 5), sample(20, 4)),
+		"too many samples":          usage(1000, many...),
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := &fakeRecorder{}
 			rec := postEvent(t, recorder, finishWithResources(resources))
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("status = %d, want 400, body = %s", rec.Code, rec.Body)
+			}
+			if problem := decode[apigen.Problem](t, rec); problem.Code != apigen.ErrorCodeValidationFailed {
+				t.Errorf("code = %s", problem.Code)
 			}
 			if len(recorder.inputs) != 0 {
 				t.Error("invalid event was recorded")
