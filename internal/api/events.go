@@ -148,8 +148,9 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 			return store.EventInput{}, err
 		}
 		var present struct {
-			ExitCode   *int   `json:"exit_code"`
-			DurationMs *int64 `json:"duration_ms"`
+			ExitCode   *int            `json:"exit_code"`
+			DurationMs *int64          `json:"duration_ms"`
+			Resources  json.RawMessage `json:"resources"`
 		}
 		if err := json.Unmarshal(payload, &present); err != nil {
 			return store.EventInput{}, errors.New("exit_code and duration_ms must be numbers")
@@ -171,7 +172,13 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 		durationMs := *present.DurationMs
 
 		var resources *store.ResourceUsage
-		if finish.Resources != nil {
+		if present.Resources != nil {
+			if finish.Resources == nil {
+				return store.EventInput{}, errors.New("resources must be an object")
+			}
+			if err := validateResourceFields(present.Resources); err != nil {
+				return store.EventInput{}, err
+			}
 			resources, err = resourceUsage(*finish.Resources)
 			if err != nil {
 				return store.EventInput{}, err
