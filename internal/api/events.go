@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -51,7 +52,7 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, newProblem("Invalid JSON", http.StatusBadRequest, apigen.ErrorCodeInvalidJson, "request body is not valid UTF-8"))
 		return
 	}
-	if bytes.Contains(body, []byte(`\u0000`)) {
+	if hasNULByteEscape(body) {
 		writeProblem(w, http.StatusBadRequest, newProblem("Validation failed", http.StatusBadRequest, apigen.ErrorCodeValidationFailed, "strings must not contain NUL characters"))
 		return
 	}
@@ -98,6 +99,21 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// PostgreSQL jsonb rejects NUL even in unknown fields and object keys.
+// Skip each escape as a pair so a literal backslash cannot start another one.
+func hasNULByteEscape(body []byte) bool {
+	for i := 0; i < len(body); i++ {
+		if body[i] != '\\' {
+			continue
+		}
+		i++
+		if bytes.HasPrefix(body[i:], []byte("u0000")) {
+			return true
+		}
+	}
+	return false
+}
+
 func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 	kind, err := event.Discriminator()
 	if err != nil {
@@ -119,7 +135,7 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 			JobID:      start.JobId,
 			Type:       "start",
 			OccurredAt: start.OccurredAt.UTC(),
-			Host:       start.Host,
+			Host:       nonBlankHost(start.Host),
 			Message:    start.Message,
 			Payload:    payload,
 		}, nil
@@ -175,7 +191,7 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 			JobID:      finish.JobId,
 			Type:       "finish",
 			OccurredAt: finish.OccurredAt.UTC(),
-			Host:       finish.Host,
+			Host:       nonBlankHost(finish.Host),
 			Message:    finish.Message,
 			ExitCode:   &exitCode,
 			DurationMs: &durationMs,
@@ -219,4 +235,11 @@ func newProblem(title string, status int, code apigen.ErrorCode, detail string) 
 	}
 
 	return p
+}
+
+func nonBlankHost(host *string) *string {
+	if host == nil || strings.TrimSpace(*host) == "" {
+		return nil
+	}
+	return host
 }

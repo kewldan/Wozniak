@@ -500,3 +500,16 @@ func TestEventRunJobMismatch(t *testing.T) {
 		t.Errorf("code = %q, want %q", code, apigen.ErrorCodeRunJobMismatch)
 	}
 }
+
+func TestEventNormalizesBlankHost(t *testing.T) {
+	for _, body := range []string{startBody, finishBody} {
+		recorder := &fakeRecorder{}
+		rec := postEvent(t, recorder, strings.Replace(body, "vm-01", "", 1))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+		}
+		if recorder.inputs[0].Host != nil {
+			t.Error("blank host persisted")
+		}
+	}
+}
