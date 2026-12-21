@@ -51,7 +51,7 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, newProblem("Invalid JSON", http.StatusBadRequest, apigen.ErrorCodeInvalidJson, "request body is not valid UTF-8"))
 		return
 	}
-	if bytes.Contains(body, []byte(`\u0000`)) {
+	if hasNULByteEscape(body) {
 		writeProblem(w, http.StatusBadRequest, newProblem("Validation failed", http.StatusBadRequest, apigen.ErrorCodeValidationFailed, "strings must not contain NUL characters"))
 		return
 	}
@@ -96,6 +96,21 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		ReceivedAt: receipt.ReceivedAt,
 		Duplicate:  receipt.Duplicate,
 	})
+}
+
+// PostgreSQL jsonb rejects NUL even in unknown fields and object keys.
+// Skip each escape as a pair so a literal backslash cannot start another one.
+func hasNULByteEscape(body []byte) bool {
+	for i := 0; i < len(body); i++ {
+		if body[i] != '\\' {
+			continue
+		}
+		i++
+		if bytes.HasPrefix(body[i:], []byte("u0000")) {
+			return true
+		}
+	}
+	return false
 }
 
 func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
