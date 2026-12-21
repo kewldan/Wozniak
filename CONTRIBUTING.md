@@ -298,6 +298,29 @@ Inside the Dev Container, from the repository root:
 
 Files are formatted on save: Go with `gofmt`, the web panel with Biome.
 
+### Adding a database migration
+
+Keep files already in `db/migrations/` on `main` unchanged. To change the
+schema, add a SQL file with the next five-digit number and a short name,
+for example `00009_add_job_owner.sql` after `00008_host_metrics.sql`.
+Use consecutive numbers if you add several files. If another PR takes your
+number, update your branch and renumber your new files.
+
+Put the change under `-- +goose Up` and its inverse under `-- +goose Down`.
+Run `make generate-db` and commit any generated changes. Check the full
+rollback locally with the development database running:
+
+```sh
+WOZNIAK_TEST_DATABASE_URL="$WOZNIAK_DATABASE_URL" go test -count=1 -v -run '^TestMigrationRoundTrip$' ./internal/store
+```
+
+The test creates a temporary database, applies all migrations, rolls them
+back to version zero, applies them again and drops the temporary database.
+The database user needs permission to create databases. CI also checks
+committed filenames and contents against the PR base. To run that check
+locally after committing, fetch `origin/main` and run
+`python3 scripts/check_migrations.py origin/main` from the repository root.
+
 ### Web panel data
 
 `make web-dev` uses contract-shaped mock data by default: open
