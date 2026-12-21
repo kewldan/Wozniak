@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -134,7 +135,7 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 			JobID:      start.JobId,
 			Type:       "start",
 			OccurredAt: start.OccurredAt.UTC(),
-			Host:       start.Host,
+			Host:       nonBlankHost(start.Host),
 			Message:    start.Message,
 			Payload:    payload,
 		}, nil
@@ -190,7 +191,7 @@ func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
 			JobID:      finish.JobId,
 			Type:       "finish",
 			OccurredAt: finish.OccurredAt.UTC(),
-			Host:       finish.Host,
+			Host:       nonBlankHost(finish.Host),
 			Message:    finish.Message,
 			ExitCode:   &exitCode,
 			DurationMs: &durationMs,
@@ -234,4 +235,11 @@ func newProblem(title string, status int, code apigen.ErrorCode, detail string) 
 	}
 
 	return p
+}
+
+func nonBlankHost(host *string) *string {
+	if host == nil || strings.TrimSpace(*host) == "" {
+		return nil
+	}
+	return host
 }
