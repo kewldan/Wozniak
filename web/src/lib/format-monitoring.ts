@@ -1,45 +1,108 @@
 import { UTCDate } from "@date-fns/utc";
-import { format, formatDistanceStrict } from "date-fns";
+import { formatDistanceStrict } from "date-fns";
 import { ru } from "date-fns/locale/ru";
 import type { components } from "./api-types";
 
 const seconds = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 
-export function formatUtcClock(date: Date) {
-  return format(new UTCDate(date.getTime()), "HH:mm", { locale: ru });
+export type TimePreferences = { mode: "auto" | "absolute"; timeZone: string };
+
+const timeFormatters = new Map<
+  string,
+  ReturnType<typeof createTimeFormatters>
+>();
+
+function createTimeFormatters(timeZone: string) {
+  const clock: Intl.DateTimeFormatOptions = {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  };
+  return {
+    clock: new Intl.DateTimeFormat("ru", clock),
+    zone: new Intl.DateTimeFormat("en", {
+      timeZone,
+      timeZoneName: "shortOffset",
+    }),
+    date: new Intl.DateTimeFormat("ru", {
+      timeZone,
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }),
+    dateShort: new Intl.DateTimeFormat("ru", {
+      timeZone,
+      day: "numeric",
+      month: "short",
+    }),
+    clockSeconds: new Intl.DateTimeFormat("ru", {
+      ...clock,
+      second: "2-digit",
+    }),
+    year: new Intl.DateTimeFormat("ru", { timeZone, year: "numeric" }),
+  };
 }
 
-export function formatCompactTime(value: string, serverTime: string) {
+function getTimeFormatters(timeZone: string) {
+  const existing = timeFormatters.get(timeZone);
+  if (existing) return existing;
+  const formatters = createTimeFormatters(timeZone);
+  timeFormatters.set(timeZone, formatters);
+  return formatters;
+}
+
+export function formatClock(date: Date, timeZone: string) {
+  const { clock } = getTimeFormatters(timeZone);
+  return clock.format(date);
+}
+
+export function formatZone(date: Date, timeZone: string) {
+  const { zone } = getTimeFormatters(timeZone);
+  const offset = zone
+    .formatToParts(date)
+    .find(({ type }) => type === "timeZoneName")?.value;
+  return offset?.replace(/^GMT\+0$/, "UTC").replace("GMT", "UTC") ?? timeZone;
+}
+
+export function formatCompactTime(
+  value: string,
+  serverTime: string,
+  timeZone: string,
+) {
+  const date = new Date(value);
+  const {
+    clock,
+    dateShort,
+    date: fullDate,
+    year,
+  } = getTimeFormatters(timeZone);
+  const sameYear = year.format(date) === year.format(new Date(serverTime));
+  return `${(sameYear ? dateShort : fullDate).format(date)} · ${clock.format(date)}`;
+}
+
+export function formatTimestamp(
+  value: string,
+  now?: string,
+  { mode, timeZone }: TimePreferences = { mode: "auto", timeZone: "UTC" },
+) {
   const date = new UTCDate(value);
-  const sameYear =
-    date.getUTCFullYear() === new UTCDate(serverTime).getUTCFullYear();
-  return format(date, sameYear ? "d MMM · HH:mm" : "d MMM yyyy · HH:mm", {
-    locale: ru,
-  });
-}
+  const reference = new UTCDate(now ?? Date.now());
+  const distance = Math.abs(date.getTime() - reference.getTime());
+  const { date: dateFormat, clockSeconds } = getTimeFormatters(timeZone);
+  const absolute = `${dateFormat.format(date)}, ${clockSeconds.format(date)} ${formatZone(date, timeZone)}`;
+  const relative =
+    distance < 1_000
+      ? "сейчас"
+      : formatDistanceStrict(date, reference, {
+          addSuffix: true,
+          locale: ru,
+          roundingMethod: "floor",
+        });
 
-export function formatAgo(value: string, serverTime: string) {
-  return formatDistanceStrict(new UTCDate(value), new UTCDate(serverTime), {
-    addSuffix: true,
-    locale: ru,
-  });
-}
-
-export function formatTime(value: string | null) {
-  return value === null
-    ? "—"
-    : format(new UTCDate(value), "d MMM yyyy 'г.,' HH:mm:ss", { locale: ru });
-}
-
-export function formatEndTime(start: string | null, end: string | null) {
-  if (
-    !start ||
-    !end ||
-    new UTCDate(start).toISOString().slice(0, 10) !==
-      new UTCDate(end).toISOString().slice(0, 10)
-  )
-    return formatTime(end);
-  return format(new UTCDate(end), "HH:mm:ss");
+  return mode === "auto" && distance < 86_400_000
+    ? { text: relative, alternate: absolute }
+    : { text: absolute, alternate: relative };
 }
 
 export function formatDuration(milliseconds: number | null) {

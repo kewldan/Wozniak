@@ -2,7 +2,7 @@ name: wozniak
 
 services:
   db:
-    image: timescale/timescaledb:2.32.0-pg18
+    image: timescale/timescaledb:2.32.3-pg18
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set in .env}
@@ -42,7 +42,7 @@ services:
     restart: unless-stopped
 
   nginx:
-    image: nginx:1.31.9-alpine
+    image: nginx:1.31.11-alpine
     restart: unless-stopped
     ports:
       - "${WOZNIAK_HTTP_PORT:-8080}:80"

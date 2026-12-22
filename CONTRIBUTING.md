@@ -9,11 +9,11 @@ VS Code opens the project in. You only install **Docker**, **VS Code** and
 
 | Tool | Version | What it is for |
 |------|---------|----------------|
-| Go | 1.27.4 | server and `jobrun` wrapper |
-| Bun | 1.4.4 | web panel: packages, scripts, dev server |
+| Go | 1.27.5 | server and `jobrun` wrapper |
+| Bun | 1.5.0 | web panel: packages, scripts, dev server |
 | GitHub CLI (`gh`) | latest | pull requests from the terminal |
 | `psql` | Debian package | poking at the database |
-| PostgreSQL 18 + TimescaleDB 2.32 | separate `db` container | development database |
+| PostgreSQL 18.7 + TimescaleDB 2.32.3 | separate `db` container | development database |
 
 Steps:
 
@@ -274,6 +274,19 @@ Run these in the VS Code terminal (inside the container):
 
 All three work? Your environment is ready.
 
+### Updating an existing Compose database
+
+For a database created with TimescaleDB 2.32.0, back up the database, then
+update the container and the installed extension. Use the same Compose files
+and project name you used when starting the stack.
+
+```bash
+docker compose stop server
+docker compose up -d --wait --no-deps db
+docker compose exec db sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER EXTENSION timescaledb UPDATE;"'
+docker compose up -d --no-deps server
+```
+
 ---
 
 ## Everyday commands
@@ -340,7 +353,7 @@ Regenerate the panel's TypeScript API types after OpenAPI changes:
 
 ```bash
 cd web
-bunx openapi-typescript ../api/openapi.yaml -o src/lib/api-types.ts
+bunx openapi-typescript@7.13.0 ../api/openapi.yaml -o src/lib/api-types.ts
 ```
 
 ### Running the full stack

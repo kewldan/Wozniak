@@ -369,6 +369,12 @@ paths:
           schema:
             type: string
             maxLength: 256
+        - name: include_median
+          in: query
+          description: Include the job-wide median duration. Set to false when exporting raw runs.
+          schema:
+            type: boolean
+            default: true
       responses:
         '200':
           description: One page of runs.
@@ -1224,7 +1230,7 @@ components:
           type: number
           format: double
           minimum: 0
-          description: Median duration across all runs of this job with both events. Omitted without samples.
+          description: Median duration across all runs of this job with both events. Omitted without samples or when include_median is false.
         next_cursor:
           type: [string, 'null']
           description: Cursor for the next page; `null` on the last page.

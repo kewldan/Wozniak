@@ -523,7 +523,7 @@ export interface components {
             items: components["schemas"]["Run"][];
             /**
              * Format: double
-             * @description Median duration across all runs of this job with both events. Omitted without samples.
+             * @description Median duration across all runs of this job with both events. Omitted without samples or when include_median is false.
              */
             median_duration_ms?: number;
             /** @description Cursor for the next page; `null` on the last page. */
@@ -1103,6 +1103,8 @@ export interface operations {
                 limit?: number;
                 /** @description Opaque cursor from a previous `next_cursor`. */
                 cursor?: string;
+                /** @description Include the job-wide median duration. Set to false when exporting raw runs. */
+                include_median?: boolean;
             };
             header?: never;
             path: {

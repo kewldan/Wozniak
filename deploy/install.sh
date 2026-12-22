@@ -6,7 +6,7 @@ readonly repo
 readonly env_file=/etc/wozniak/jobrun.env
 readonly jobs_dir=/usr/local/lib/wozniak/jobs
 readonly unit_dir=/etc/systemd/system
-readonly go_image=golang:1.27.4-alpine3.24
+readonly go_image=golang:1.27.5-alpine3.25
 tmp=""
 
 usage() {

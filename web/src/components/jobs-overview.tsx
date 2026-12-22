@@ -5,14 +5,12 @@ import Link from "next/link";
 
 import { useState } from "react";
 import { useJobs } from "@/lib/api-hooks";
-import {
-  formatEndTime,
-  formatRunDuration,
-  formatTime,
-} from "@/lib/format-monitoring";
-import { issue, type Job, orderJobs, reason, shortTime } from "@/lib/job-view";
+import { formatRunDuration } from "@/lib/format-monitoring";
+import { issue, type Job, orderJobs, reason } from "@/lib/job-view";
+import { CopyIdentifier } from "./copy-identifier";
 import { HostsSection } from "./hosts";
 import { JobTable } from "./job-table";
+import { RowsSkeleton, Skeleton } from "./loading-skeleton";
 import {
   isLateFinish,
   LateMark,
@@ -21,6 +19,8 @@ import {
   StatusBadge,
   statusAppearance,
 } from "./monitoring";
+
+import { Timestamp } from "./timestamp";
 
 const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`;
 
@@ -78,8 +78,8 @@ export function JobsOverview() {
         {error && (
           <RequestError error={error} retry={() => mutate()} stale={!!data} />
         )}
-        {!error && isLoading && (
-          <PageMessage>Загрузка списка задач…</PageMessage>
+        {!error && !data && isLoading && (
+          <RowsSkeleton label="Загрузка списка задач" />
         )}
         {data && (
           <>
@@ -106,8 +106,8 @@ export function JobsOverview() {
                 <div className="journal-row labels">
                   <span>Задача</span>
                   <span>Состояние</span>
-                  <span>Последний запуск (UTC)</span>
-                  <span>Старт не позже (UTC)</span>
+                  <span>Последний запуск</span>
+                  <span>Старт не позже</span>
                 </div>
                 {shown.map((job) => {
                   const run = job.last_run;
@@ -132,23 +132,29 @@ export function JobsOverview() {
                           Машина · {run?.host ?? "—"}
                         </span>
                         {isLateFinish(job.last_run) && (
-                          <LateMark>Завершено с опозданием</LateMark>
+                          <LateMark>С опозданием</LateMark>
                         )}
                       </span>
                       <span>
-                        <small>Последний запуск (UTC)</small>
+                        <small>Последний запуск</small>
                         {lastRunAt ? (
-                          <time dateTime={lastRunAt}>
+                          <>
                             {!run?.started_at && "Завершение · "}
-                            {shortTime(lastRunAt, data.server_time)}
-                          </time>
+                            <Timestamp
+                              value={lastRunAt}
+                              now={data.server_time}
+                            />
+                          </>
                         ) : (
                           "—"
                         )}
                       </span>
                       <span>
-                        <small>Старт не позже (UTC)</small>
-                        {shortTime(job.next_start_due_at, data.server_time)}
+                        <small>Старт не позже</small>
+                        <Timestamp
+                          value={job.next_start_due_at}
+                          now={data.server_time}
+                        />
                       </span>
                     </button>
                   );
@@ -158,35 +164,52 @@ export function JobsOverview() {
           </>
         )}
       </div>
-      {current && <Inspector job={current} />}
+      {!error && !data && isLoading && (
+        <aside
+          role="status"
+          aria-label="Загрузка выбранной задачи"
+          className="space-y-3"
+        >
+          <Skeleton className="h-7 w-4/5" />
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-16 w-full" />
+        </aside>
+      )}
+      {current && (
+        <Inspector key={current.id} job={current} now={data?.server_time} />
+      )}
       <div className="machine-list">
         <HostsSection hideError={!!error} />
       </div>
     </div>
   );
 }
-function Inspector({ job }: { job: Job }) {
+function Inspector({ job, now }: { job: Job; now?: string }) {
   const run = job.last_run;
   return (
     <aside id="inspector" tabIndex={-1} aria-label="Выбранная задача">
       <h2>{job.name}</h2>
-      <p className="identifier">{job.id}</p>
+      <p className="identifier">
+        <CopyIdentifier value={job.id} label="ID задачи" />
+      </p>
       <StatusBadge state={job.state} />
       <p className="hint">Машина последнего запуска · {run?.host ?? "—"}</p>
       <p className="hint">
-        Старт не позже {formatTime(job.next_start_due_at)} UTC
+        Старт не позже · <Timestamp value={job.next_start_due_at} now={now} />
       </p>
       <hr />
       <h3>Последний запуск</h3>
       {run ? (
         <>
           <p className="hint">
-            {run.started_at
-              ? `${formatTime(run.started_at)} UTC`
-              : "Старт не получен"}
+            {run.started_at ? (
+              <Timestamp value={run.started_at} now={now} />
+            ) : (
+              "Старт не получен"
+            )}
           </p>
           <StatusBadge state={run.status} />
-          {isLateFinish(run) && <LateMark>Завершено с опозданием</LateMark>}
+          {isLateFinish(run) && <LateMark>С опозданием</LateMark>}
           {run.message && <p>{run.message}</p>}
           <dl className="fields">
             <div>
@@ -198,14 +221,12 @@ function Inspector({ job }: { job: Job }) {
               <dd>{formatRunDuration(run)}</dd>
             </div>
             <div>
-              <dt>
-                {run.finished_at ? "Завершение" : "Срок завершения"} (UTC)
-              </dt>
+              <dt>{run.finished_at ? "Завершение" : "Срок завершения"}</dt>
               <dd>
-                {formatEndTime(
-                  run.started_at,
-                  run.finished_at ?? run.finish_due_at,
-                )}
+                <Timestamp
+                  value={run.finished_at ?? run.finish_due_at}
+                  now={now}
+                />
               </dd>
             </div>
           </dl>
@@ -240,8 +261,8 @@ export function JobsTable() {
             stale={Boolean(data)}
           />
         )}
-        {!error && isLoading && (
-          <PageMessage>Загрузка списка задач…</PageMessage>
+        {!error && !data && isLoading && (
+          <RowsSkeleton label="Загрузка списка задач" />
         )}
       </div>
       {data && (

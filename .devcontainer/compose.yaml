@@ -20,7 +20,7 @@ services:
         condition: service_healthy
 
   db:
-    image: timescale/timescaledb:2.32.0-pg18
+    image: timescale/timescaledb:2.32.3-pg18
     restart: unless-stopped
     environment:
       POSTGRES_USER: wozniak

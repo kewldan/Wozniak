@@ -1,9 +1,4 @@
 import type { components } from "./api-types";
-import {
-  formatCompactTime,
-  formatInterval,
-  formatUtcClock,
-} from "./format-monitoring";
 export type Job = components["schemas"]["Job"];
 const priority = {
   start_overdue: 0,
@@ -24,21 +19,6 @@ export function deadline(j: Job) {
     return { label: "Завершение", at: run.finish_due_at };
   return { label: "Старт", at: j.next_start_due_at };
 }
-export function shortTime(at: string, now: string) {
-  return at.slice(0, 10) === now.slice(0, 10)
-    ? formatUtcClock(new Date(at))
-    : formatCompactTime(at, now);
-}
-export function relative(at: string, now: string) {
-  const diff = Date.parse(at) - Date.parse(now);
-  const minutes = Math.floor(Math.abs(diff) / 60000);
-  const amount = minutes ? formatInterval(minutes * 60) : "менее минуты";
-  return diff < 0
-    ? `просрочка ${amount}`
-    : minutes
-      ? `через ${amount}`
-      : "менее минуты до срока";
-}
 export function reason(j: Job) {
   const r = j.last_run;
   switch (j.state) {
@@ -57,9 +37,9 @@ export function reason(j: Job) {
 export const columns = [
   "Задача",
   "Статус",
-  "Последний запуск (UTC)",
+  "Последний запуск",
   "Длительность",
-  "Контрольный срок (UTC)",
+  "Контрольный срок",
 ];
 function key(j: Job, column: number) {
   const r = j.last_run,

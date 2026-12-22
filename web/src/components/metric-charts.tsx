@@ -5,18 +5,24 @@ import {
   Bar,
   CartesianGrid,
   ComposedChart,
-  ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { useTimePreferences } from "@/components/display-settings";
+import { ChartSkeleton } from "@/components/loading-skeleton";
 import { PageMessage, RequestError } from "@/components/monitoring";
+import {
+  type ChartConfig,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@/components/ui/chart";
 import { useJobTrend, useRunMetrics } from "@/lib/api-hooks";
 import {
   formatCompactTime,
   formatDuration,
   formatInterval,
-  formatTime,
+  formatTimestamp,
 } from "@/lib/format-monitoring";
 
 const chartGrid = "metrics grid min-w-0 md:grid-cols-2";
@@ -39,7 +45,9 @@ export function RunMetricsCharts({
   return (
     <section className="space-y-3">
       <h2 className="sr-only">Нагрузка во время запуска</h2>
-      {isLoading && !data && <PageMessage>Загрузка метрик…</PageMessage>}
+      {isLoading && !data && !error && (
+        <ChartSkeleton label="Загрузка метрик" />
+      )}
       {error && !parentFailed && (
         <RequestError error={error} retry={() => mutate()} stale={!!data} />
       )}
@@ -103,10 +111,13 @@ export function RunMetricsCharts({
 export function JobTrendCharts({
   jobId,
   parentFailed,
+  now,
 }: {
   jobId: string;
   parentFailed: boolean;
+  now?: string;
 }) {
+  const preferences = useTimePreferences();
   const { data, error, isLoading, mutate } = useJobTrend(jobId);
   const items = data?.items ?? [];
   const newest = items.at(-1)?.finished_at;
@@ -120,18 +131,24 @@ export function JobTrendCharts({
 
   function formatTick(index: number) {
     const date = items[index]?.finished_at;
-    return date && newest ? formatCompactTime(date, newest) : "";
+    return date && newest
+      ? formatCompactTime(date, newest, preferences.timeZone)
+      : "";
   }
 
   function formatLabel(index: number) {
     const date = items[index]?.finished_at;
-    return date ? `${formatTime(date)} UTC` : "";
+    if (!date) return "";
+    const { text, alternate } = formatTimestamp(date, now, preferences);
+    return `${text} · ${alternate}`;
   }
 
   return (
     <section className="space-y-3">
       <h2 className="sr-only">Тренды по запускам</h2>
-      {isLoading && !data && <PageMessage>Загрузка трендов…</PageMessage>}
+      {isLoading && !data && !error && (
+        <ChartSkeleton label="Загрузка трендов" />
+      )}
       {error && !parentFailed && (
         <RequestError error={error} retry={() => mutate()} stale={!!data} />
       )}
@@ -143,7 +160,7 @@ export function JobTrendCharts({
           <MetricChart
             title="Длительность"
             unit="с"
-            xLabel="Завершение (UTC)"
+            xLabel="Завершение"
             points={items.map((run, x) => ({
               x,
               value: run.duration_ms / 1000,
@@ -156,7 +173,7 @@ export function JobTrendCharts({
             <MetricChart
               title="Пиковая память"
               unit="МиБ"
-              xLabel="Завершение (UTC)"
+              xLabel="Завершение"
               points={memoryPoints}
               formatTick={formatTick}
               formatLabel={formatLabel}
@@ -207,6 +224,7 @@ function MetricChart({
   const peak =
     peakValue ?? points.reduce((max, p) => Math.max(max, p.value ?? 0), 0);
   const showDots = points.length <= 40;
+  const config: ChartConfig = { value: { label: title, color } };
 
   return (
     <figure className="min-w-0 p-5">
@@ -222,86 +240,98 @@ function MetricChart({
           {unit === "с" ? "Секунды" : unit}
         </span>
       </figcaption>
-      <div className="h-44">
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <ComposedChart
-            data={points}
-            title={`${title}, ${unit}. ${xLabel}.`}
-            margin={{ top: 8, right: 14, bottom: 0, left: 0 }}
-          >
-            <CartesianGrid stroke="var(--border)" vertical={false} />
-            <XAxis
-              dataKey="x"
-              type={elapsedTime ? "number" : "category"}
-              domain={
-                elapsedTime
-                  ? [0, Math.max(1000, points.at(-1)?.x ?? 0)]
-                  : undefined
-              }
-              tickFormatter={formatTick}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-              tickLine={false}
-              axisLine={false}
-              minTickGap={32}
-              padding={{ left: 8, right: 8 }}
-            />
-            <YAxis
-              width="auto"
-              domain={[0, "auto"]}
-              tickCount={5}
-              tickFormatter={(value: number) => axisNumber.format(value)}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-              tickLine={false}
-              axisLine={false}
-            />
-            <Tooltip
-              labelFormatter={(label) => formatLabel(Number(label))}
-              formatter={(value) =>
-                typeof value === "number"
-                  ? `${axisNumber.format(value)} ${unit}`
-                  : "—"
-              }
-              cursor={
-                elapsedTime
-                  ? { stroke: "var(--border)" }
-                  : { fill: "var(--muted)" }
-              }
-              contentStyle={{
-                backgroundColor: "var(--popover)",
-                color: "var(--popover-foreground)",
-                borderColor: "var(--border)",
-                borderRadius: "var(--radius)",
-                fontSize: 12,
-              }}
-              itemStyle={{ color: "var(--popover-foreground)" }}
+      <ChartContainer config={config} className="aspect-auto h-44 w-full">
+        <ComposedChart
+          data={points}
+          title={`${title}, ${unit}. ${xLabel}.`}
+          margin={{ top: 8, right: 14, bottom: 0, left: 0 }}
+        >
+          <CartesianGrid stroke="var(--border)" vertical={false} />
+          <XAxis
+            dataKey="x"
+            type={elapsedTime ? "number" : "category"}
+            domain={
+              elapsedTime
+                ? [0, Math.max(1000, points.at(-1)?.x ?? 0)]
+                : undefined
+            }
+            tickFormatter={formatTick}
+            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+            minTickGap={32}
+            padding={{ left: 8, right: 8 }}
+          />
+          <YAxis
+            width="auto"
+            domain={[0, "auto"]}
+            tickCount={5}
+            tickFormatter={(value: number) => axisNumber.format(value)}
+            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+            tickLine={false}
+            axisLine={false}
+          />
+          <ChartTooltip
+            cursor={
+              elapsedTime
+                ? { stroke: "var(--border)" }
+                : { fill: "var(--muted)" }
+            }
+            isAnimationActive={false}
+            content={
+              <ChartTooltipContent
+                labelFormatter={(_label, payload) => {
+                  const point = payload?.[0]?.payload as Point | undefined;
+                  return point ? formatLabel(point.x) : "";
+                }}
+                formatter={(value, name, item) => (
+                  <>
+                    <div
+                      className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                      style={{
+                        backgroundColor: item?.payload?.fill ?? color,
+                      }}
+                    />
+                    <div className="flex flex-1 items-center justify-between leading-none">
+                      <span className="text-muted-foreground">
+                        {String(name)}
+                      </span>
+                      <span className="text-foreground font-mono font-medium tabular-nums">
+                        {typeof value === "number"
+                          ? `${axisNumber.format(value)} ${unit}`
+                          : "—"}
+                      </span>
+                    </div>
+                  </>
+                )}
+              />
+            }
+          />
+          {elapsedTime ? (
+            <Area
+              fill={color}
+              fillOpacity={0.07}
+              dataKey="value"
+              name={title}
+              stroke={color}
+              strokeWidth={2}
+              dot={showDots ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
+              activeDot={{ r: 4 }}
+              connectNulls={false}
               isAnimationActive={false}
             />
-            {elapsedTime ? (
-              <Area
-                fill={color}
-                fillOpacity={0.07}
-                dataKey="value"
-                name={title}
-                stroke={color}
-                strokeWidth={2}
-                dot={showDots ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
-                activeDot={{ r: 4 }}
-                connectNulls={false}
-                isAnimationActive={false}
-              />
-            ) : (
-              <Bar
-                name={title}
-                dataKey="value"
-                fill={color}
-                maxBarSize={24}
-                radius={[3, 3, 0, 0]}
-                isAnimationActive={false}
-              />
-            )}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
+          ) : (
+            <Bar
+              name={title}
+              dataKey="value"
+              fill={color}
+              maxBarSize={24}
+              radius={[3, 3, 0, 0]}
+              isAnimationActive={false}
+            />
+          )}
+        </ComposedChart>
+      </ChartContainer>
       <p className="text-muted-foreground text-center text-xs">{xLabel}</p>
       {note && <p className="text-muted-foreground mt-2 text-xs">{note}</p>}
     </figure>

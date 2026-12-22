@@ -1,7 +1,10 @@
 "use client";
 
+import { ArrowLeft, Download, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { CopyIdentifier } from "@/components/copy-identifier";
+import { DetailSkeleton, RowsSkeleton } from "@/components/loading-skeleton";
 import { JobTrendCharts } from "@/components/metric-charts";
 import {
   isLateFinish,
@@ -11,25 +14,27 @@ import {
   RequestError,
   StatusBadge,
 } from "@/components/monitoring";
+import { Timestamp } from "@/components/timestamp";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api-client";
-import { useJob, useJobRuns } from "@/lib/api-hooks";
-import {
-  formatEndTime,
-  formatInterval,
-  formatRunDuration,
-  formatTime,
-} from "@/lib/format-monitoring";
+import { useJob, useJobRuns, useJobs } from "@/lib/api-hooks";
+import { formatInterval, formatRunDuration } from "@/lib/format-monitoring";
 import { historyCsv } from "@/lib/history-csv";
 
 export function JobDetails({ jobId }: { jobId: string }) {
   const { data: job, error, isLoading, mutate } = useJob(jobId);
+  const now = useJobs().data?.server_time;
   return (
     <article className="run-page space-y-7">
-      <Link href="/" className="text-link text-sm font-semibold">
-        ← К задачам
+      <Link
+        href="/"
+        className="text-link inline-flex items-center gap-1.5 text-sm font-semibold hover:underline"
+      >
+        <ArrowLeft aria-hidden className="size-4" />К задачам
       </Link>
-      {isLoading && !error && <PageMessage>Загрузка задачи…</PageMessage>}
+      {isLoading && !job && !error && (
+        <DetailSkeleton kind="job" showBack={false} />
+      )}
       {error && (
         <RequestError
           error={error}
@@ -43,19 +48,22 @@ export function JobDetails({ jobId }: { jobId: string }) {
           <div className="detail-heading">
             <div>
               <h1>{job.name}</h1>
-              <p className="identifier">{job.id}</p>
+              <p className="identifier">
+                <CopyIdentifier value={job.id} label="ID задачи" />
+              </p>
             </div>
             <div>
               <StatusBadge state={job.state} />
               <p className="hint">
-                Старт не позже {formatTime(job.next_start_due_at)} UTC
+                Старт не позже ·{" "}
+                <Timestamp value={job.next_start_due_at} now={now} />
               </p>
               {isLateFinish(job.last_run) && (
                 <LateMark>Последний запуск завершён с опозданием</LateMark>
               )}
             </div>
           </div>
-          <JobTrendCharts jobId={jobId} parentFailed={!!error} />
+          <JobTrendCharts jobId={jobId} parentFailed={!!error} now={now} />
           <section className="space-y-3">
             <h2>Параметры задачи</h2>
             <dl className="job-settings">
@@ -81,7 +89,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
               </div>
             </dl>
           </section>
-          <RunHistory jobId={jobId} hasJobError={!!error} />
+          <RunHistory jobId={jobId} hasJobError={!!error} now={now} />
         </>
       )}
     </article>
@@ -91,9 +99,11 @@ export function JobDetails({ jobId }: { jobId: string }) {
 function RunHistory({
   jobId,
   hasJobError,
+  now,
 }: {
   jobId: string;
   hasJobError: boolean;
+  now?: string;
 }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1) ?? null;
@@ -108,7 +118,9 @@ function RunHistory({
         <h2>История запусков</h2>
         {data && data.items.length > 0 && <ExportHistory jobId={jobId} />}
       </div>
-      {isLoading && !error && <PageMessage>Загрузка истории…</PageMessage>}
+      {isLoading && !error && (
+        <RowsSkeleton label="Загрузка истории запусков" />
+      )}
       {error && !hasJobError && (
         <RequestError
           error={error}
@@ -123,10 +135,10 @@ function RunHistory({
           stale={Boolean(data?.items.length)}
         />
       )}
-      {!error && data && data.items.length === 0 && (
+      {!error && !isLoading && data && data.items.length === 0 && (
         <PageMessage>У этой задачи пока нет запусков.</PageMessage>
       )}
-      {data && data.items.length > 0 && (
+      {(!isLoading || error) && data && data.items.length > 0 && (
         <div className="history">
           <table
             role="table"
@@ -142,7 +154,7 @@ function RunHistory({
                   scope="col"
                   className="px-2 py-3 font-medium"
                 >
-                  Старт (UTC)
+                  Старт
                 </th>
                 <th
                   role="columnheader"
@@ -156,7 +168,7 @@ function RunHistory({
                   scope="col"
                   className="px-2 py-3 font-medium"
                 >
-                  Завершение (UTC)
+                  Завершение
                 </th>
                 <th
                   role="columnheader"
@@ -196,14 +208,16 @@ function RunHistory({
                     scope="row"
                     className="px-2 py-4 text-left"
                   >
-                    <MobileColumnLabel>Старт (UTC)</MobileColumnLabel>
+                    <MobileColumnLabel>Старт</MobileColumnLabel>
                     <Link
                       href={`/runs/${encodeURIComponent(run.run_id)}`}
                       className="text-link block font-semibold tabular-nums hover:underline"
                     >
-                      {run.started_at
-                        ? formatTime(run.started_at)
-                        : "Старт не получен"}
+                      {run.started_at ? (
+                        <Timestamp value={run.started_at} now={now} />
+                      ) : (
+                        "Старт не получен"
+                      )}
                     </Link>
                   </th>
                   <td role="cell" className="px-2 py-4">
@@ -211,18 +225,13 @@ function RunHistory({
                     <StatusBadge state={run.status} />
                     {isLateFinish(run) && (
                       <div className="mt-1">
-                        <LateMark>Завершено с опозданием</LateMark>
+                        <LateMark>С опозданием</LateMark>
                       </div>
                     )}
                   </td>
                   <td role="cell" className="px-2 py-4 tabular-nums">
-                    <MobileColumnLabel>Завершение (UTC)</MobileColumnLabel>
-                    <time
-                      dateTime={run.finished_at ?? undefined}
-                      title={formatTime(run.finished_at)}
-                    >
-                      {formatEndTime(run.started_at, run.finished_at)}
-                    </time>
+                    <MobileColumnLabel>Завершение</MobileColumnLabel>
+                    <Timestamp value={run.finished_at} now={now} />
                   </td>
                   <td role="cell" className="px-2 py-4 tabular-nums">
                     <MobileColumnLabel>Длительность</MobileColumnLabel>
@@ -296,10 +305,12 @@ function RunHistory({
 
 function ExportHistory({ jobId }: { jobId: string }) {
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+  const [loaded, setLoaded] = useState(0);
   async function download() {
+    setLoaded(0);
     setState("loading");
     try {
-      const file = await historyCsv(jobId);
+      const file = await historyCsv(jobId, undefined, setLoaded);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(file);
       link.download = `runs-${jobId}.csv`;
@@ -316,10 +327,28 @@ function ExportHistory({ jobId }: { jobId: string }) {
         type="button"
         variant="outline"
         disabled={state === "loading"}
+        aria-describedby={
+          state === "loading" ? "csv-export-progress" : undefined
+        }
         onClick={download}
       >
-        {state === "loading" ? "Готовим CSV…" : "Скачать всю историю (CSV)"}
+        {state === "loading" ? (
+          <LoaderCircle aria-hidden className="motion-safe:animate-spin" />
+        ) : (
+          <Download aria-hidden />
+        )}
+        Скачать всю историю (CSV)
       </Button>
+      <p
+        id="csv-export-progress"
+        role="status"
+        className="text-muted-foreground text-sm"
+      >
+        {state === "loading" &&
+          (loaded > 50
+            ? `Получено записей: ${loaded}. В истории больше 50 запусков, экспорт может занять время.`
+            : "Подготавливаем CSV…")}
+      </p>
       {state === "error" && (
         <p role="alert" className="text-destructive text-sm">
           Не удалось скачать историю. Повторите попытку.

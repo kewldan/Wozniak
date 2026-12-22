@@ -1,9 +1,21 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
+import { DetailSkeleton } from "@/components/loading-skeleton";
 import { RunDetails } from "./run-details";
+
+export async function generateMetadata({
+  params,
+}: PageProps<"/runs/[runId]">): Promise<Metadata> {
+  const { runId } = await params;
+  return {
+    title: `Запуск ${runId}`,
+    description: `Статус, протокол и метрики запуска ${runId}.`,
+  };
+}
 
 export default function RunPage({ params }: PageProps<"/runs/[runId]">) {
   return (
-    <Suspense fallback={<p role="status">Загрузка деталей запуска…</p>}>
+    <Suspense fallback={<DetailSkeleton kind="run" />}>
       <RunPageContent params={params} />
     </Suspense>
   );

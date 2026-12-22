@@ -16,15 +16,16 @@ import (
 )
 
 type fakePanel struct {
-	views    []store.JobView
-	viewsErr error
-	job      store.Job
-	jobErr   error
-	run      store.Run
-	runErr   error
-	runs     []store.Run
-	runsErr  error
-	runsArg  store.ListRunsByJobParams
+	views       []store.JobView
+	viewsErr    error
+	job         store.Job
+	jobErr      error
+	run         store.Run
+	runErr      error
+	runs        []store.Run
+	runsErr     error
+	runsArg     store.ListRunsByJobParams
+	medianCalls int
 }
 
 func (f *fakePanel) JobViews(ctx context.Context, now time.Time) ([]store.JobView, error) {
@@ -51,6 +52,7 @@ func (f *fakePanel) ListRunsByJob(ctx context.Context, arg store.ListRunsByJobPa
 }
 
 func (f *fakePanel) MedianDuration(context.Context, string) (*float64, error) {
+	f.medianCalls++
 	return nil, nil
 }
 
@@ -224,6 +226,22 @@ func TestListRunsPagination(t *testing.T) {
 	}
 	if page.NextCursor != nil {
 		t.Errorf("next_cursor = %v on the last page, want null", page.NextCursor)
+	}
+}
+
+func TestListRunsCanSkipMedian(t *testing.T) {
+	panel := &fakePanel{job: testJob()}
+	if rec := servePanel(t, panel, "/api/v1/jobs/nightly-backup/runs?include_median=false"); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if panel.medianCalls != 0 {
+		t.Fatal("export calculated the median")
+	}
+	if rec := servePanel(t, panel, "/api/v1/jobs/nightly-backup/runs"); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if panel.medianCalls != 1 {
+		t.Fatalf("median calls = %d, want 1", panel.medianCalls)
 	}
 }
 

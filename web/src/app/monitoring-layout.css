@@ -1,4 +1,16 @@
 @layer components {
+  :root {
+    --dashboard-width: 1440px;
+    --dashboard-gutter: clamp(20px, 2.5vw, 36px);
+    --dashboard-spacer: clamp(24px, 2.5vw, 36px);
+  }
+
+  :is(.journal, .registry, .run-page) {
+    max-width: var(--dashboard-width);
+    margin-inline: auto;
+    padding: var(--dashboard-spacer) var(--dashboard-gutter);
+  }
+
   .toolbar,
   .brand,
   .toolbar-controls,
@@ -36,9 +48,15 @@
     font-size: 13px;
   }
   .toolbar {
-    background: oklch(0.26 0.024 210);
-    color: oklch(0.99 0 0);
-    padding: 0 max(2.5%, (100% - 1380px) / 2);
+    background: var(--toolbar);
+    color: var(--toolbar-foreground);
+    border-bottom: 1px solid var(--toolbar-border);
+    padding-inline: max(
+      var(--dashboard-gutter),
+      (100% - var(--dashboard-width)) /
+      2 +
+      var(--dashboard-gutter)
+    );
     min-height: 56px;
     gap: 36px;
     font-size: 13px;
@@ -49,7 +67,7 @@
   }
   .toolbar-controls {
     margin-left: auto;
-    color: oklch(0.9 0.02 180);
+    color: var(--toolbar-muted-foreground);
   }
   .toolbar-clock,
   .identifier,
@@ -60,14 +78,14 @@
   .views a {
     padding: 9px 12px;
     border-radius: 5px;
-    color: oklch(0.84 0.018 183);
+    color: var(--toolbar-link);
     font-weight: 600;
     justify-content: center;
   }
   .views a:hover,
   .views a[aria-current] {
-    background: oklch(1 0 0 / 0.1);
-    color: oklch(1 0 0);
+    background: var(--toolbar-accent);
+    color: var(--toolbar-link-active);
   }
   .skip-link {
     position: fixed;
@@ -117,24 +135,27 @@
   .journal {
     display: grid;
     grid-template-columns: minmax(0, 2.1fr) minmax(325px, 1fr);
-    margin: auto;
-    max-width: 1440px;
+    gap: var(--dashboard-spacer);
+    align-items: start;
   }
   .journal-main,
   .journal aside,
-  .run-page,
   .machine-list {
-    padding: clamp(20px, 2.5vw, 36px);
     min-width: 0;
-    overflow-wrap: normal;
   }
   .machine-list {
     grid-column: 1 / -1;
     border-top: 1px solid var(--border);
+    padding-top: var(--dashboard-spacer);
+  }
+  .machine-list:empty {
+    display: none;
   }
   .journal aside {
+    padding: clamp(16px, 2vw, 28px);
     background: var(--card);
-    border-left: 1px solid var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
     grid-column: 2;
     grid-row: 1;
     font-size: 14px;
@@ -166,7 +187,6 @@
     letter-spacing: -0.025em;
   }
   .filters {
-    gap: clamp(14px, 2.6vw, 42px);
     border-bottom: 1px solid var(--border);
     margin-bottom: 6px;
     font-size: 14px;
@@ -190,7 +210,10 @@
   }
   .journal-list {
     display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) max-content max-content;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) repeat(
+        2,
+        minmax(0, 0.85fr)
+      );
     column-gap: 16px;
   }
   .journal-row {
@@ -292,13 +315,6 @@
   .detail-heading .hint {
     margin-top: 7px;
   }
-  .run-page {
-    max-width: 1360px;
-    margin: auto;
-  }
-  .run-page > a {
-    display: inline-block;
-  }
   .detail-grid h2 {
     margin-bottom: 18px;
   }
@@ -367,12 +383,6 @@
     color: var(--muted-foreground);
     font-size: 13px;
     font-weight: 400;
-  }
-
-  .registry {
-    max-width: 1440px;
-    margin: auto;
-    padding: 36px 2.5%;
   }
 
   .registry > :first-child:not(:empty) {
@@ -615,22 +625,23 @@
   }
   @media (width < 1080px) {
     .journal {
-      display: block;
+      grid-template-columns: minmax(0, 1fr);
     }
     .journal aside {
-      min-height: 0;
-      border-left: 0;
-      margin-bottom: 24px;
-    }
-    .journal-main {
-      padding-bottom: 24px;
+      grid-column: auto;
+      grid-row: auto;
     }
   }
   @media (width < 48rem) {
+    :root {
+      --dashboard-gutter: 16px;
+      --dashboard-spacer: 22px;
+    }
+
     .toolbar {
       flex-wrap: wrap;
       gap: 4px;
-      padding: 8px 16px;
+      padding-block: 8px;
     }
     .views {
       order: 3;
@@ -638,13 +649,6 @@
     }
     .views a {
       flex: 1;
-    }
-    .journal-main,
-    .journal aside,
-    .machine-list,
-    .registry,
-    .run-page {
-      padding: 22px 16px;
     }
     .journal-list {
       display: block;
@@ -712,7 +716,6 @@
       color: var(--muted-foreground);
     }
 
-    .mobile-sort select,
     .mobile-sort button {
       min-height: 44px;
       background: var(--card);
@@ -721,7 +724,11 @@
       cursor: pointer;
     }
 
-    .mobile-sort select {
+    .mobile-sort .mobile-sort-select {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       flex: 1;
       min-width: 0;
       padding: 0 10px;
@@ -782,6 +789,7 @@
       padding: 14px 0;
     }
     .detail-grid tr > * {
+      width: auto;
       padding: 0;
     }
     .detail-grid tr th {
@@ -824,7 +832,6 @@
     }
     .toolbar {
       gap: 6px;
-      padding-inline: 12px;
     }
 
     .toolbar-controls,

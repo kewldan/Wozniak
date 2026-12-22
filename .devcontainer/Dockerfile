@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-debian AS bun
+FROM oven/bun:1.5.0-debian AS bun
 
 FROM mcr.microsoft.com/devcontainers/go:2-1.27-trixie
 

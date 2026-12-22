@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { Skeleton } from "@/components/loading-skeleton";
 import { ApiError } from "@/lib/api-client";
 import type { components } from "@/lib/api-types";
 
@@ -7,7 +8,7 @@ type State = components["schemas"]["JobState"] | RunStatus;
 
 export const statusAppearance: Record<State, { label: string }> = {
   pending: {
-    label: "Ожидает запуска",
+    label: "Ожидание",
   },
   running: {
     label: "Выполняется",
@@ -19,10 +20,10 @@ export const statusAppearance: Record<State, { label: string }> = {
     label: "Ошибка",
   },
   finish_overdue: {
-    label: "Нет подтверждения завершения в срок",
+    label: "Просрочен финиш",
   },
   start_overdue: {
-    label: "Нет ожидаемого запуска",
+    label: "Просрочен старт",
   },
 };
 
@@ -99,7 +100,26 @@ export function RequestError({
           disabled={retrying}
           onClick={retryRequest}
         >
-          {retrying ? "Проверяем…" : "Повторить"}
+          <span className="grid items-center">
+            <span
+              className={
+                retrying
+                  ? "invisible col-start-1 row-start-1"
+                  : "col-start-1 row-start-1"
+              }
+            >
+              Повторить
+            </span>
+            {retrying && (
+              <span
+                className="col-start-1 row-start-1"
+                role="status"
+                aria-label="Повтор запроса"
+              >
+                <Skeleton className="h-4 w-full bg-current/20" />
+              </span>
+            )}
+          </span>
         </button>
       )}
     </PageMessage>

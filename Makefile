@@ -19,7 +19,7 @@ generate-db:
 	go tool sqlc generate
 
 api-lint:
-	bunx @redocly/cli@2.82.0 lint api/openapi.yaml api/agent.yaml
+	bunx @redocly/cli@2.98.0 lint api/openapi.yaml api/agent.yaml
 
 web-dev:
 	cd web && bun run dev

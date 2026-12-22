@@ -1,9 +1,17 @@
 "use client";
 
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
+import { Line, LineChart, XAxis } from "recharts";
+import { useTimePreferences } from "@/components/display-settings";
+import { Skeleton } from "@/components/loading-skeleton";
+import { Timestamp } from "@/components/timestamp";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@/components/ui/chart";
 import { useHostMetrics } from "@/lib/api-hooks";
 import type { components } from "@/lib/api-types";
-import { formatCompactTime, formatTime } from "@/lib/format-monitoring";
+import { formatTimestamp } from "@/lib/format-monitoring";
 
 type Metrics = components["schemas"]["HostMetrics"];
 type Metric = components["schemas"]["HostMetricPoint"]["metric"];
@@ -15,16 +23,24 @@ function format(value: number | undefined, unit = "") {
   return value === undefined ? "—" : number.format(value) + unit;
 }
 
-export function HostMetrics({ name }: { name: string }) {
+export function HostMetrics({ name, now }: { name: string; now: string }) {
   const { data, error } = useHostMetrics(name);
+  if (!data && !error) {
+    return (
+      <div
+        role="status"
+        aria-label="Загрузка метрик машины"
+        className="space-y-2 border-t pt-3"
+      >
+        <Skeleton className="h-4 w-36" />
+        <Skeleton className="h-14 w-full" />
+      </div>
+    );
+  }
   if (!data?.latest.length) {
     return (
       <p className="text-muted-foreground text-xs">
-        {error
-          ? "Не удалось получить метрики."
-          : data
-            ? "Замеров пока нет."
-            : "Загрузка метрик…"}
+        {error ? "Не удалось получить метрики." : "Замеров пока нет."}
       </p>
     );
   }
@@ -51,7 +67,7 @@ export function HostMetrics({ name }: { name: string }) {
     <div className="space-y-2 border-t pt-3">
       <p className="text-muted-foreground text-xs">
         {error || data.stale ? "Устаревшие метрики" : "Актуальные замеры"} ·{" "}
-        <time dateTime={latest}>{formatTime(latest)} UTC</time>
+        <Timestamp value={latest} now={now} />
       </p>
       {uptime !== undefined && (
         <p className="text-sm">Аптайм {format(uptime / 3600, " ч")}</p>
@@ -59,6 +75,7 @@ export function HostMetrics({ name }: { name: string }) {
       {current("load1") !== undefined && (
         <Series
           data={data}
+          now={now}
           title="Нагрузка (1 / 5 / 15 мин)"
           chartLabel="Нагрузка за 1 мин"
           metric="load1"
@@ -71,6 +88,7 @@ export function HostMetrics({ name }: { name: string }) {
       {current("memory_available_bytes") !== undefined && (
         <Series
           data={data}
+          now={now}
           title="Свободно памяти"
           metric="memory_available_bytes"
           bytes
@@ -85,6 +103,7 @@ export function HostMetrics({ name }: { name: string }) {
         <Series
           key={mount}
           data={data}
+          now={now}
           title={`Свободно на ${mount}`}
           metric="disk_available_bytes"
           mount={mount}
@@ -102,6 +121,7 @@ export function HostMetrics({ name }: { name: string }) {
 
 function Series({
   data,
+  now,
   title,
   chartLabel = title,
   metric,
@@ -110,6 +130,7 @@ function Series({
   children,
 }: {
   data: Metrics;
+  now: string;
   title: string;
   chartLabel?: string;
   metric: Metric;
@@ -117,6 +138,7 @@ function Series({
   bytes?: boolean;
   children: string;
 }) {
+  const preferences = useTimePreferences();
   const values = new Map(
     data.items
       .filter((point) => point.metric === metric && point.mount === mount)
@@ -136,43 +158,65 @@ function Series({
         <span className="tabular-nums">{children}</span>
       </figcaption>
       {points.length > 0 && (
-        <div className="h-14 min-w-0">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={points}
-              title={`${chartLabel} · последние 24 часа`}
-              margin={{ top: 5, right: 4, bottom: 3, left: 4 }}
-            >
-              <XAxis dataKey="at" hide />
-              <Tooltip
-                labelFormatter={(at) =>
-                  `${formatCompactTime(new Date(Number(at)).toISOString(), data.to)} UTC`
-                }
-                formatter={(value) =>
-                  typeof value === "number"
-                    ? format(value, bytes ? " ГиБ" : "")
-                    : "—"
-                }
-                contentStyle={{
-                  backgroundColor: "var(--popover)",
-                  borderColor: "var(--border)",
-                  color: "var(--popover-foreground)",
-                }}
-                itemStyle={{ color: "var(--popover-foreground)" }}
-                isAnimationActive={false}
-              />
-              <Line
-                dataKey="value"
-                name={chartLabel}
-                stroke="var(--primary)"
-                strokeWidth={2}
-                dot={{ r: 1.5, fill: "var(--primary)", strokeWidth: 0 }}
-                connectNulls={false}
-                isAnimationActive={false}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+        <ChartContainer
+          config={{ value: { label: chartLabel, color: "var(--primary)" } }}
+          className="aspect-auto h-14 w-full"
+        >
+          <LineChart
+            data={points}
+            title={`${chartLabel} · последние 24 часа`}
+            margin={{ top: 5, right: 4, bottom: 3, left: 4 }}
+          >
+            <XAxis dataKey="at" hide />
+            <ChartTooltip
+              isAnimationActive={false}
+              content={
+                <ChartTooltipContent
+                  labelFormatter={(_label, payload) => {
+                    const point = payload?.[0]?.payload as
+                      | { at: number }
+                      | undefined;
+                    if (!point) return "";
+                    const value = new Date(point.at).toISOString();
+                    const { text, alternate } = formatTimestamp(
+                      value,
+                      now,
+                      preferences,
+                    );
+                    return `${text} · ${alternate}`;
+                  }}
+                  formatter={(value, name) => (
+                    <>
+                      <div
+                        className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                        style={{ backgroundColor: "var(--primary)" }}
+                      />
+                      <div className="flex flex-1 items-center justify-between leading-none">
+                        <span className="text-muted-foreground">
+                          {String(name)}
+                        </span>
+                        <span className="text-foreground font-mono font-medium tabular-nums">
+                          {typeof value === "number"
+                            ? format(value, bytes ? " ГиБ" : "")
+                            : "—"}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                />
+              }
+            />
+            <Line
+              dataKey="value"
+              name={chartLabel}
+              stroke="var(--primary)"
+              strokeWidth={2}
+              dot={{ r: 1.5, fill: "var(--primary)", strokeWidth: 0 }}
+              connectNulls={false}
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ChartContainer>
       )}
     </figure>
   );

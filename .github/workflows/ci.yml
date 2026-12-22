@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: timescale/timescaledb:2.32.0-pg18
+        image: timescale/timescaledb:2.32.3-pg18
         env:
           POSTGRES_USER: wozniak
           POSTGRES_PASSWORD: wozniak
@@ -50,9 +50,9 @@ jobs:
       - name: Verify migrations on TimescaleDB (up, down to zero, up)
         run: go test -race -count=1 -v -run '^TestMigrationRoundTrip$' ./internal/store
       - run: go test -race ./...
-      - uses: golangci/golangci-lint-action@v9.3.0
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
-          version: v2.15.0
+          version: v2.16.0
 
   web:
     name: Web
