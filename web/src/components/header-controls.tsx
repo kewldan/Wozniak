@@ -1,13 +1,13 @@
 "use client";
 
-import { Moon, PanelLeft, Sun, Table2 } from "lucide-react";
+import { PanelLeft, Table2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
+import { useTimePreferences } from "@/components/display-settings";
 import { apiMode } from "@/lib/api-client";
 import { useJobs } from "@/lib/api-hooks";
-import { formatUtcClock } from "@/lib/format-monitoring";
+import { formatClock, formatZone } from "@/lib/format-monitoring";
 
 export function TasksNavLink() {
   return useMounted() ? <CurrentTasksLinks /> : <TasksLinks />;
@@ -41,8 +41,9 @@ function TasksLinks({ pathname }: { pathname?: string }) {
   );
 }
 
-export function UtcClock() {
-  const [time, setTime] = useState("");
+export function DashboardClock() {
+  const { timeZone } = useTimePreferences();
+  const [now, setNow] = useState<Date>();
   const offset = useServerClockOffset();
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export function UtcClock() {
 
     function tick() {
       const now = Date.now() + offset;
-      setTime(formatUtcClock(new Date(now)));
+      setNow(new Date(now));
       timer = setTimeout(tick, 60_000 - (now % 60_000));
     }
 
@@ -58,13 +59,15 @@ export function UtcClock() {
     return () => clearTimeout(timer);
   }, [offset]);
 
+  const time = now && formatClock(now, timeZone);
+
   return (
     <time
       className="toolbar-clock"
-      title="Текущее время в UTC"
+      title={`Текущее время · ${timeZone}`}
       dateTime={time || undefined}
     >
-      {time || "--:--"} UTC
+      {time ?? "--:--"} {now && formatZone(now, timeZone)}
     </time>
   );
 }
@@ -94,27 +97,6 @@ export function MockDataBadge() {
     >
       Демо
     </span>
-  );
-}
-
-export function ThemeToggle() {
-  const mounted = useMounted();
-  const { resolvedTheme, setTheme } = useTheme();
-  const dark = mounted && resolvedTheme === "dark";
-
-  return (
-    <button
-      type="button"
-      aria-label="Тёмная тема"
-      aria-pressed={dark}
-      title={dark ? "Включить светлую тему" : "Включить тёмную тему"}
-      disabled={!mounted}
-      className="inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-white/10 max-md:size-11"
-      onClick={() => setTheme(dark ? "light" : "dark")}
-    >
-      <Moon aria-hidden="true" className="size-4 dark:hidden" />
-      <Sun aria-hidden="true" className="hidden size-4 dark:block" />
-    </button>
   );
 }
 

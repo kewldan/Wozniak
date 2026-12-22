@@ -65,10 +65,12 @@ export async function getJobRuns(
   jobId: string,
   cursor: string | null,
   runsPageSize = defaultRunsPageSize,
+  { includeMedian = true }: { includeMedian?: boolean } = {},
 ): Promise<Schemas["RunPage"]> {
   if (!useMocks) {
     const path = `${jobsPath}/${encodeURIComponent(jobId)}/runs`;
     const params = new URLSearchParams({ limit: String(runsPageSize) });
+    if (!includeMedian) params.set("include_median", "false");
     if (cursor !== null) {
       params.set("cursor", cursor);
     }
@@ -82,7 +84,7 @@ export async function getJobRuns(
   if (cursor !== null && offset === 0) {
     throw new ApiError(400, "invalid_cursor");
   }
-  const durations = runs
+  const durations = (includeMedian ? runs : [])
     .map((run) => run.duration_ms)
     .filter((value) => value !== null)
     .sort((a, b) => a - b);

@@ -25,7 +25,12 @@ function cell(value: Run[keyof Run]) {
   return `"${prefix}${value.replaceAll('"', '""')}"`;
 }
 
-export async function historyCsv(jobId: string, readPage = getJobRuns) {
+export async function historyCsv(
+  jobId: string,
+  readPage = getJobRuns,
+  onProgress?: (loaded: number) => void,
+) {
+  let loaded = 0;
   const parts = [`\uFEFF${columns.join(",")}\r\n`];
   let cursor: string | null = null;
   do {
@@ -33,12 +38,15 @@ export async function historyCsv(jobId: string, readPage = getJobRuns) {
       jobId,
       cursor,
       100,
+      { includeMedian: false },
     );
     parts.push(
       page.items
         .map((run) => `${columns.map((key) => cell(run[key])).join(",")}\r\n`)
         .join(""),
     );
+    loaded += page.items.length;
+    onProgress?.(loaded);
     cursor = page.next_cursor;
   } while (cursor !== null);
   return new Blob(parts, { type: "text/csv;charset=utf-8" });

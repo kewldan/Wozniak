@@ -1,14 +1,12 @@
 "use client";
 
+import { CopyIdentifier } from "@/components/copy-identifier";
 import { HostMetrics } from "@/components/host-metrics";
+import { Skeleton } from "@/components/loading-skeleton";
 import { RequestError } from "@/components/monitoring";
+import { Timestamp } from "@/components/timestamp";
 import { useHosts } from "@/lib/api-hooks";
 import type { components } from "@/lib/api-types";
-import {
-  formatAgo,
-  formatCompactTime,
-  formatTime,
-} from "@/lib/format-monitoring";
 
 type Host = components["schemas"]["Host"];
 type HostState = components["schemas"]["HostState"];
@@ -81,7 +79,7 @@ function HostCard({ host, serverTime }: { host: Host; serverTime: string }) {
     <li className="bg-card space-y-3 rounded-xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-sm font-semibold wrap-anywhere">
-          {host.name}
+          <CopyIdentifier value={host.name} label="имя машины" />
         </span>
         <HostStateBadge state={host.state} />
       </div>
@@ -91,23 +89,12 @@ function HostCard({ host, serverTime }: { host: Host; serverTime: string }) {
           {host.last_seen_at === null ? (
             "ни разу"
           ) : (
-            <time
-              dateTime={host.last_seen_at}
-              title={`${formatTime(host.last_seen_at)} UTC`}
-            >
-              {formatAgo(host.last_seen_at, serverTime)}
-            </time>
+            <Timestamp value={host.last_seen_at} now={serverTime} />
           )}
         </dd>
         <dt className="text-muted-foreground">В этом состоянии</dt>
         <dd>
-          <time
-            dateTime={host.state_since}
-            title={`${formatTime(host.state_since)} UTC`}
-            className="tabular-nums"
-          >
-            с {formatCompactTime(host.state_since, serverTime)}
-          </time>
+          <Timestamp value={host.state_since} now={serverTime} />
         </dd>
         <dt className="text-muted-foreground">Агент</dt>
         <dd className="font-mono text-xs leading-5">
@@ -122,7 +109,7 @@ function HostCard({ host, serverTime }: { host: Host; serverTime: string }) {
           </>
         )}
       </dl>
-      <HostMetrics name={host.name} />
+      <HostMetrics name={host.name} now={serverTime} />
     </li>
   );
 }
@@ -141,6 +128,14 @@ export function HostsSection({ hideError = false }: { hideError?: boolean }) {
     );
   }
 
+  if (!data && !error) {
+    return (
+      <div role="status" aria-label="Загрузка машин" className="space-y-4">
+        <Skeleton className="h-6 w-24" />
+        <Skeleton className="h-44 w-full md:w-1/2 xl:w-1/3" />
+      </div>
+    );
+  }
   if (!data || data.items.length === 0) {
     return null;
   }

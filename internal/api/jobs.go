@@ -130,12 +130,21 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		items = append(items, runToAPI(run, settings, now))
 	}
 
-	median, err := s.panel.MedianDuration(r.Context(), id)
-	if err != nil {
-		internalError(w, "get median duration", err)
+	page := apigen.RunPage{Items: items, NextCursor: next}
+	switch r.URL.Query().Get("include_median") {
+	case "", "true":
+		median, err := s.panel.MedianDuration(r.Context(), id)
+		if err != nil {
+			internalError(w, "get median duration", err)
+			return
+		}
+		page.MedianDurationMs = median
+	case "false":
+	default:
+		writeProblem(w, http.StatusBadRequest, newProblem("Validation failed", http.StatusBadRequest, apigen.ErrorCodeValidationFailed, "include_median must be true or false"))
 		return
 	}
-	writeJSON(w, http.StatusOK, apigen.RunPage{Items: items, NextCursor: next, MedianDurationMs: median})
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {

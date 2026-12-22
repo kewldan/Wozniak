@@ -258,5 +258,5 @@ value ranges. The server validates event fields itself (issue #22).
 TypeScript types for the panel can be generated from the spec:
 
 ```bash
-bunx openapi-typescript ../api/openapi.yaml -o src/lib/api-types.ts
+bunx openapi-typescript@7.13.0 ../api/openapi.yaml -o src/lib/api-types.ts
 ```

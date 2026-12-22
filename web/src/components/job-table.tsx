@@ -1,11 +1,14 @@
-import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
+import { Select } from "@base-ui/react/select";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronRight,
+  ChevronsUpDown,
+} from "lucide-react";
 import Link from "next/link";
 import { Fragment, type ReactNode, useState } from "react";
-import {
-  formatInterval,
-  formatRunDuration,
-  formatTime,
-} from "@/lib/format-monitoring";
+import { formatInterval, formatRunDuration } from "@/lib/format-monitoring";
 import {
   columns,
   deadline,
@@ -13,8 +16,6 @@ import {
   type Job,
   orderJobs,
   reason,
-  relative,
-  shortTime,
 } from "@/lib/job-view";
 import {
   isLateFinish,
@@ -23,6 +24,10 @@ import {
   StatusBadge,
   statusAppearance,
 } from "./monitoring";
+
+import { Timestamp } from "./timestamp";
+
+const sortOptions = columns.map((label, value) => ({ label, value }));
 
 export function JobTable({
   jobs,
@@ -59,21 +64,48 @@ export function JobTable({
         {search}
       </div>
       <div className="mobile-sort">
-        <label>
-          Сортировка
-          <select
-            value={sort.column}
-            onChange={(event) =>
-              setSort({ column: Number(event.target.value), desc: false })
-            }
-          >
-            {columns.map((title, index) => (
-              <option key={title} value={index}>
-                {title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select.Root
+          items={sortOptions}
+          value={sort.column}
+          onValueChange={(column) => {
+            if (column !== null) setSort({ column, desc: false });
+          }}
+          modal={false}
+        >
+          <Select.Label>Сортировка</Select.Label>
+          <Select.Trigger className="mobile-sort-select">
+            <Select.Value />
+            <Select.Icon>
+              <ChevronsUpDown aria-hidden />
+            </Select.Icon>
+          </Select.Trigger>
+          <Select.Portal>
+            <Select.Positioner
+              alignItemWithTrigger={false}
+              sideOffset={4}
+              className="z-50"
+            >
+              <Select.Popup className="bg-popover text-popover-foreground border-border min-w-[var(--anchor-width)] rounded-lg border p-1 shadow-lg">
+                <Select.List>
+                  {sortOptions.map(({ label, value }) => (
+                    <Select.Item
+                      key={value}
+                      value={value}
+                      className="data-highlighted:bg-muted grid cursor-pointer grid-cols-[1rem_1fr] items-center gap-2 rounded-md p-2 text-sm"
+                    >
+                      <span className="size-4">
+                        <Select.ItemIndicator>
+                          <Check aria-hidden className="size-4" />
+                        </Select.ItemIndicator>
+                      </span>
+                      <Select.ItemText>{label}</Select.ItemText>
+                    </Select.Item>
+                  ))}
+                </Select.List>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
         <button
           type="button"
           aria-label={
@@ -182,18 +214,11 @@ export function JobTable({
                           title="Открыть запуск"
                         >
                           {!r.started_at && "Завершение · "}
-                          <time
-                            dateTime={started}
-                            title={`${formatTime(started)} UTC`}
-                          >
-                            {shortTime(started, now)}
-                          </time>
+                          <Timestamp value={started} now={now} />
                           <small data-state={r.status}>
                             {statusAppearance[r.status].label}
                           </small>
-                          {isLateFinish(r) && (
-                            <LateMark>Завершено с опозданием</LateMark>
-                          )}
+                          {isLateFinish(r) && <LateMark>С опозданием</LateMark>}
                         </Link>
                       ) : (
                         "—"
@@ -205,24 +230,18 @@ export function JobTable({
                     </td>
                     <td role="cell">
                       <MobileColumnLabel>{columns[4]}</MobileColumnLabel>
-                      <time
-                        dateTime={limit.at}
-                        title={`${formatTime(limit.at)} UTC`}
-                      >
-                        {shortTime(limit.at, now)}
-                      </time>
-                      <span className="text-muted-foreground text-xs">
-                        {" "}
-                        · {limit.label.toLowerCase()}
-                      </span>
-                      <small
+                      <span
                         className="deadline-note"
                         data-state={
                           deadlinePassed ? "start_overdue" : undefined
                         }
                       >
-                        {relative(limit.at, now)}
-                      </small>
+                        <Timestamp value={limit.at} now={now} />
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {" "}
+                        · {limit.label.toLowerCase()}
+                      </span>
                     </td>
                   </tr>
                   {open && (
