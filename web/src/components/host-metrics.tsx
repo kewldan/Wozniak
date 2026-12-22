@@ -12,6 +12,7 @@ import {
 import { useHostMetrics } from "@/lib/api-hooks";
 import type { components } from "@/lib/api-types";
 import { formatTimestamp } from "@/lib/format-monitoring";
+import { useInitialAnimation } from "@/lib/use-motion";
 
 type Metrics = components["schemas"]["HostMetrics"];
 type Metric = components["schemas"]["HostMetricPoint"]["metric"];
@@ -64,7 +65,7 @@ export function HostMetrics({ name, now }: { name: string; now: string }) {
   const uptime = current("uptime_seconds");
   const latest = data.latest[0].at;
   return (
-    <div className="space-y-2 border-t pt-3">
+    <div className="motion-enter space-y-2 border-t pt-3">
       <p className="text-muted-foreground text-xs">
         {error || data.stale ? "Устаревшие метрики" : "Актуальные замеры"} ·{" "}
         <Timestamp value={latest} now={now} />
@@ -139,6 +140,7 @@ function Series({
   children: string;
 }) {
   const preferences = useTimePreferences();
+  const animate = useInitialAnimation(600);
   const values = new Map(
     data.items
       .filter((point) => point.metric === metric && point.mount === mount)
@@ -213,7 +215,9 @@ function Series({
               strokeWidth={2}
               dot={{ r: 1.5, fill: "var(--primary)", strokeWidth: 0 }}
               connectNulls={false}
-              isAnimationActive={false}
+              isAnimationActive={animate}
+              animationDuration={450}
+              animationEasing="ease-out"
             />
           </LineChart>
         </ChartContainer>

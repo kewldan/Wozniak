@@ -9,6 +9,7 @@
     max-width: var(--dashboard-width);
     margin-inline: auto;
     padding: var(--dashboard-spacer) var(--dashboard-gutter);
+    animation: page-enter 220ms ease both;
   }
 
   .toolbar,
@@ -81,6 +82,9 @@
     color: var(--toolbar-link);
     font-weight: 600;
     justify-content: center;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
   }
   .views a:hover,
   .views a[aria-current] {
@@ -166,9 +170,16 @@
     background: var(--primary);
     border-radius: 5px;
     font-weight: 650;
+    transition:
+      opacity 150ms ease,
+      transform 150ms ease;
   }
   .open-run:hover {
     opacity: 0.9;
+    transform: translateY(-1px);
+  }
+  .open-run:active {
+    transform: none;
   }
   .open-run + a:hover,
   .actions a:hover,
@@ -187,13 +198,14 @@
     letter-spacing: -0.025em;
   }
   .filters {
+    position: relative;
     border-bottom: 1px solid var(--border);
     margin-bottom: 6px;
     font-size: 14px;
     font-weight: 650;
     flex-wrap: wrap;
   }
-  .filters span {
+  .filters button span {
     color: var(--muted-foreground);
     font-size: 12px;
     margin-left: 4px;
@@ -202,11 +214,23 @@
     cursor: pointer;
     padding: 12px 0;
     border-bottom: 2px solid transparent;
+    transition: color 150ms ease;
   }
   .filters button[aria-pressed="true"],
   .filters button:hover {
     color: var(--link);
-    border-color: currentColor;
+  }
+  .filters-indicator {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--link);
+    pointer-events: none;
+    transition:
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 200ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .journal-list {
     display: grid;
@@ -228,6 +252,9 @@
     padding: 17px 10px;
     font-size: 14px;
     cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      box-shadow 150ms ease;
   }
   .journal-row strong {
     font-weight: 650;
@@ -262,6 +289,7 @@
     gap: 8px;
     font-size: 13px;
     line-height: 1.45;
+    transition: color 200ms ease;
   }
   .state::before {
     content: "";
@@ -270,9 +298,17 @@
     border-radius: 50%;
     background: currentColor;
     flex: none;
+    transition: background-color 200ms ease;
+  }
+  .state-label {
+    display: inline-block;
+    animation: status-label-in 180ms ease both;
   }
   .state[data-state="running"] {
     color: var(--chart-2);
+  }
+  .state[data-state="running"]::before {
+    animation: status-pulse 1.8s ease-in-out infinite;
   }
   .state[data-state="succeeded"] {
     color: var(--link);
@@ -436,6 +472,7 @@
     min-height: 44px;
     cursor: pointer;
     text-align: inherit;
+    transition: color 150ms ease;
   }
 
   .sheet thead button:hover,
@@ -462,6 +499,7 @@
 
   .sheet tbody tr {
     border-top: 1px solid var(--border);
+    transition: background-color 150ms ease;
   }
 
   .sheet tbody tr:hover,
@@ -492,6 +530,9 @@
     content: "";
     position: absolute;
     inset: -11px 0;
+  }
+  .task-name button svg {
+    transition: transform 160ms ease;
   }
   .task-name button[aria-expanded="true"] svg {
     transform: rotate(90deg);
@@ -674,7 +715,7 @@
       font-size: 12px;
       gap: 12px;
     }
-    .filters span {
+    .filters button span {
       margin-left: 0;
       font-size: 10px;
     }

@@ -24,6 +24,7 @@ import {
   formatInterval,
   formatTimestamp,
 } from "@/lib/format-monitoring";
+import { useInitialAnimation } from "@/lib/use-motion";
 
 const chartGrid = "metrics grid min-w-0 md:grid-cols-2";
 const bytesPerMiB = 1024 ** 2;
@@ -224,6 +225,7 @@ function MetricChart({
   const peak =
     peakValue ?? points.reduce((max, p) => Math.max(max, p.value ?? 0), 0);
   const showDots = points.length <= 40;
+  const animate = useInitialAnimation(700);
   const config: ChartConfig = { value: { label: title, color } };
 
   return (
@@ -318,7 +320,9 @@ function MetricChart({
               dot={showDots ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
               activeDot={{ r: 4 }}
               connectNulls={false}
-              isAnimationActive={false}
+              isAnimationActive={animate}
+              animationDuration={550}
+              animationEasing="ease-out"
             />
           ) : (
             <Bar
@@ -327,7 +331,9 @@ function MetricChart({
               fill={color}
               maxBarSize={24}
               radius={[3, 3, 0, 0]}
-              isAnimationActive={false}
+              isAnimationActive={animate}
+              animationDuration={500}
+              animationEasing="ease-out"
             />
           )}
         </ComposedChart>

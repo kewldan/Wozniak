@@ -72,15 +72,18 @@ export function SettingsPopover() {
     <Popover.Root>
       <Popover.Trigger
         aria-label="Настройки"
-        className="hover:bg-foreground/10 inline-grid size-9 shrink-0 place-items-center rounded-lg"
+        className="hover:bg-foreground/10 group inline-grid size-9 shrink-0 place-items-center rounded-lg transition-colors motion-reduce:transition-none"
       >
-        <Settings aria-hidden className="size-4" />
+        <Settings
+          aria-hidden
+          className="size-4 transition-transform duration-200 group-data-[popup-open]:rotate-90 motion-reduce:transition-none"
+        />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner align="end" sideOffset={8} className="z-50">
           <Popover.Popup
             initialFocus={false}
-            className="border-border bg-popover text-popover-foreground w-72 max-w-[calc(100vw-1rem)] space-y-3 rounded-xl border p-4 text-sm shadow-lg"
+            className="border-border bg-popover text-popover-foreground w-72 max-w-[calc(100vw-1rem)] origin-(--transform-origin) space-y-3 rounded-xl border p-4 text-sm shadow-lg transition-[opacity,transform] duration-150 ease-out data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 motion-reduce:transition-none"
           >
             <Popover.Title className="font-semibold">Настройки</Popover.Title>
             <SettingsFields />
@@ -221,7 +224,7 @@ function PillChoice<Value extends string>({
               onChange={() => onChange(option)}
               className="peer sr-only"
             />
-            <span className="text-muted-foreground peer-checked:bg-background peer-checked:text-foreground peer-focus-visible:ring-ring block rounded-full px-2 py-1.5 text-center font-medium peer-checked:shadow-sm peer-focus-visible:ring-2">
+            <span className="text-muted-foreground peer-checked:bg-background peer-checked:text-foreground peer-focus-visible:ring-ring block rounded-full px-2 py-1.5 text-center font-medium transition-[background-color,color,box-shadow] duration-150 peer-checked:shadow-sm peer-focus-visible:ring-2 motion-reduce:transition-none">
               {text}
             </span>
           </label>

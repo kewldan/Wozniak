@@ -76,7 +76,7 @@ export function HostStateBadge({ state }: { state: HostState }) {
 
 function HostCard({ host, serverTime }: { host: Host; serverTime: string }) {
   return (
-    <li className="bg-card space-y-3 rounded-xl border p-4">
+    <li className="host-card bg-card hover:border-ring/35 space-y-3 rounded-xl border p-4 transition-[border-color,box-shadow] duration-200 hover:shadow-sm motion-reduce:transition-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-sm font-semibold wrap-anywhere">
           <CopyIdentifier value={host.name} label="имя машины" />
@@ -141,7 +141,7 @@ export function HostsSection({ hideError = false }: { hideError?: boolean }) {
   }
 
   return (
-    <section aria-labelledby="hosts-heading" className="space-y-4">
+    <section aria-labelledby="hosts-heading" className="motion-enter space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="hosts-heading" className="text-xl font-semibold tracking-tight">
           Машины

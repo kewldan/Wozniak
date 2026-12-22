@@ -31,7 +31,9 @@ export function StatusBadge({ state }: { state: State }) {
   const { label } = statusAppearance[state];
   return (
     <span className="state" data-state={state}>
-      {label}
+      <span key={state} className="state-label">
+        {label}
+      </span>
     </span>
   );
 }

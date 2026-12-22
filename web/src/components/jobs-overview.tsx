@@ -3,7 +3,7 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useJobs } from "@/lib/api-hooks";
 import { formatRunDuration } from "@/lib/format-monitoring";
 import { issue, type Job, orderJobs, reason } from "@/lib/job-view";
@@ -60,6 +60,9 @@ export function JobsOverview() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(0);
   const [selected, setSelected] = useState<string>();
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const filterRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
   const jobs = filterJobs(orderJobs(data?.items ?? []), query);
   const groups = [
     { name: "Все", items: jobs },
@@ -68,6 +71,40 @@ export function JobsOverview() {
   ];
   const shown = groups[filter].items;
   const current = shown.find((j) => j.id === selected) ?? shown[0];
+
+  useLayoutEffect(() => {
+    if (!data) return;
+    const container = filtersRef.current;
+    const active = filterRefs.current[filter];
+    if (!container || !active) return;
+    let disposed = false;
+
+    function update() {
+      if (disposed) return;
+      const next = {
+        left: active?.offsetLeft ?? 0,
+        width: active?.offsetWidth ?? 0,
+      };
+      setIndicator((previous) =>
+        previous.left === next.left && previous.width === next.width
+          ? previous
+          : next,
+      );
+    }
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    for (const button of filterRefs.current) {
+      if (button) observer.observe(button);
+    }
+    document.fonts?.ready.then(update);
+    return () => {
+      disposed = true;
+      observer.disconnect();
+    };
+  }, [filter, data]);
+
   return (
     <div className="journal">
       <div className="journal-main">
@@ -83,17 +120,28 @@ export function JobsOverview() {
         )}
         {data && (
           <>
-            <div className="filters">
+            <div className="filters" ref={filtersRef}>
               {groups.map(({ name, items }, index) => (
                 <button
                   type="button"
                   key={name}
+                  ref={(node) => {
+                    filterRefs.current[index] = node;
+                  }}
                   aria-pressed={filter === index}
                   onClick={() => setFilter(index)}
                 >
                   {name} <span>{items.length}</span>
                 </button>
               ))}
+              <span
+                className="filters-indicator"
+                aria-hidden="true"
+                style={{
+                  width: indicator.width,
+                  transform: `translateX(${indicator.left}px)`,
+                }}
+              />
             </div>
             {shown.length === 0 ? (
               <PageMessage>
@@ -102,20 +150,23 @@ export function JobsOverview() {
                   : "Задачи пока не настроены."}
               </PageMessage>
             ) : (
-              <div className="journal-list">
+              <div className="journal-list" key={filter}>
                 <div className="journal-row labels">
                   <span>Задача</span>
                   <span>Состояние</span>
                   <span>Последний запуск</span>
                   <span>Старт не позже</span>
                 </div>
-                {shown.map((job) => {
+                {shown.map((job, index) => {
                   const run = job.last_run;
                   const lastRunAt = run?.started_at ?? run?.finished_at;
                   return (
                     <button
                       type="button"
-                      className="journal-row"
+                      className="journal-row motion-row"
+                      style={{
+                        animationDelay: `${Math.min(index, 8) * 25}ms`,
+                      }}
                       key={job.id}
                       data-state={job.state}
                       aria-pressed={current === job}
@@ -187,7 +238,12 @@ export function JobsOverview() {
 function Inspector({ job, now }: { job: Job; now?: string }) {
   const run = job.last_run;
   return (
-    <aside id="inspector" tabIndex={-1} aria-label="Выбранная задача">
+    <aside
+      id="inspector"
+      tabIndex={-1}
+      aria-label="Выбранная задача"
+      className="motion-enter"
+    >
       <h2>{job.name}</h2>
       <p className="identifier">
         <CopyIdentifier value={job.id} label="ID задачи" />
