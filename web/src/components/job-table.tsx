@@ -46,7 +46,7 @@ export function JobTable({
   const overdue = jobs.filter(issue).length - failures;
   const Arrow = sort.desc ? ArrowDown : ArrowUp;
   return (
-    <section className="job-table">
+    <section className="job-table motion-enter">
       <div className="table-heading">
         <div>
           <h1>Все задачи</h1>
@@ -154,7 +154,7 @@ export function JobTable({
             </tr>
           </thead>
           <tbody role="rowgroup">
-            {orderJobs(shown, sort.column, sort.desc).map((j) => {
+            {orderJobs(shown, sort.column, sort.desc).map((j, index) => {
               const r = j.last_run,
                 limit = deadline(j),
                 open = expanded === j.id,
@@ -165,7 +165,10 @@ export function JobTable({
                 <Fragment key={j.id}>
                   <tr
                     role="row"
-                    className={open ? "selected" : undefined}
+                    className={`motion-fade${open ? "selected" : ""}`}
+                    style={{
+                      animationDelay: `${Math.min(index, 8) * 20}ms`,
+                    }}
                     data-state={j.state}
                   >
                     <th role="rowheader" scope="row">
@@ -245,7 +248,7 @@ export function JobTable({
                     </td>
                   </tr>
                   {open && (
-                    <tr role="row" className="extra">
+                    <tr role="row" className="extra motion-fade">
                       <td role="cell" colSpan={5}>
                         <div>
                           {r?.message && <p>{r.message}</p>}Интервал{" "}

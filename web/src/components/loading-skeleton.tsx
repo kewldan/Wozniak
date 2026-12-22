@@ -4,10 +4,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={cn(
-        "bg-muted block rounded-md motion-safe:animate-pulse",
-        className,
-      )}
+      className={cn("skeleton block rounded-md", className)}
     />
   );
 }

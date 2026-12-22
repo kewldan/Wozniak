@@ -44,7 +44,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
         />
       )}
       {job && (
-        <>
+        <div className="motion-enter space-y-7">
           <div className="detail-heading">
             <div>
               <h1>{job.name}</h1>
@@ -90,7 +90,7 @@ export function JobDetails({ jobId }: { jobId: string }) {
             </dl>
           </section>
           <RunHistory jobId={jobId} hasJobError={!!error} now={now} />
-        </>
+        </div>
       )}
     </article>
   );
@@ -201,8 +201,15 @@ function RunHistory({
               </tr>
             </thead>
             <tbody role="rowgroup" className="divide-border divide-y">
-              {data.items.map((run) => (
-                <tr role="row" key={run.run_id} className="hover:bg-muted/60">
+              {data.items.map((run, index) => (
+                <tr
+                  role="row"
+                  key={run.run_id}
+                  className="motion-fade hover:bg-muted/60"
+                  style={{
+                    animationDelay: `${Math.min(index, 8) * 20}ms`,
+                  }}
+                >
                   <th
                     role="rowheader"
                     scope="row"

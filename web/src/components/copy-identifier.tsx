@@ -29,13 +29,19 @@ export function CopyIdentifier({
         title={feedback || `Скопировать ${label}`}
         onClick={copy}
         onBlur={() => setFeedback("")}
-        className="hover:text-link inline-flex max-w-full items-baseline gap-1.5 text-left wrap-anywhere"
+        className="hover:text-link inline-flex max-w-full items-baseline gap-1.5 text-left wrap-anywhere transition-colors motion-reduce:transition-none"
       >
         <span className="min-w-0">{value}</span>
         {feedback === "Скопировано" ? (
-          <Check aria-hidden className="size-3 shrink-0 self-center" />
+          <Check
+            aria-hidden
+            className="copy-feedback-icon size-3 shrink-0 self-center"
+          />
         ) : (
-          <Copy aria-hidden className="size-3 shrink-0 self-center" />
+          <Copy
+            aria-hidden
+            className="copy-feedback-icon size-3 shrink-0 self-center"
+          />
         )}
       </button>
       <span role="status" className="sr-only">

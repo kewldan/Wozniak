@@ -25,58 +25,60 @@ export function RunDetails({ runId }: { runId: string }) {
   if (isLoading && !run && !error) return <DetailSkeleton kind="run" />;
   return (
     <div className="run-page space-y-5">
-      {run && (
-        <Link
-          href={`/jobs/${encodeURIComponent(run.job_id)}`}
-          className="text-link inline-flex items-center gap-1.5 text-sm hover:underline"
-        >
-          <ArrowLeft aria-hidden className="size-4" />К истории задачи
-        </Link>
-      )}
-
-      {run && (
-        <div className="detail-heading">
-          <div>
-            <h1>{job?.name ?? run.job_id}</h1>
-            <p className="identifier">
-              {run.started_at ? (
-                <Timestamp value={run.started_at} now={now} />
-              ) : (
-                "Старт не получен"
-              )}
-            </p>
-            <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
-              {run.start_host &&
-              run.finish_host &&
-              run.start_host !== run.finish_host ? (
-                <>
-                  <RunHost label="Машина старта" host={run.start_host} />
-                  <RunHost label="Машина завершения" host={run.finish_host} />
-                </>
-              ) : (
-                <RunHost label="Машина" host={run.host} />
-              )}
-            </div>
-          </div>
-          <div>
-            <StatusBadge state={run.status} />
-            <p className="hint">
-              {formatRunDuration(run)}
-              {run.exit_code !== null && ` · код ${run.exit_code}`}
-            </p>
-          </div>
-        </div>
-      )}
-      {error && (
+      {!run && error && (
         <RequestError
           error={error}
           notFound="Запуск не найден."
           retry={() => mutate()}
-          stale={Boolean(run)}
         />
       )}
       {run && (
-        <>
+        <div className="motion-enter space-y-5">
+          <Link
+            href={`/jobs/${encodeURIComponent(run.job_id)}`}
+            className="text-link inline-flex items-center gap-1.5 text-sm hover:underline"
+          >
+            <ArrowLeft aria-hidden className="size-4" />К истории задачи
+          </Link>
+          <div className="detail-heading">
+            <div>
+              <h1>{job?.name ?? run.job_id}</h1>
+              <p className="identifier">
+                {run.started_at ? (
+                  <Timestamp value={run.started_at} now={now} />
+                ) : (
+                  "Старт не получен"
+                )}
+              </p>
+              <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
+                {run.start_host &&
+                run.finish_host &&
+                run.start_host !== run.finish_host ? (
+                  <>
+                    <RunHost label="Машина старта" host={run.start_host} />
+                    <RunHost label="Машина завершения" host={run.finish_host} />
+                  </>
+                ) : (
+                  <RunHost label="Машина" host={run.host} />
+                )}
+              </div>
+            </div>
+            <div>
+              <StatusBadge state={run.status} />
+              <p className="hint">
+                {formatRunDuration(run)}
+                {run.exit_code !== null && ` · код ${run.exit_code}`}
+              </p>
+            </div>
+          </div>
+          {error && (
+            <RequestError
+              error={error}
+              notFound="Запуск не найден."
+              retry={() => mutate()}
+              stale={Boolean(run)}
+            />
+          )}
           {run.late && run.finished_at && (
             <PageMessage>
               Подтверждение завершения получено с опозданием.
@@ -119,7 +121,7 @@ export function RunDetails({ runId }: { runId: string }) {
               />
             </section>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -178,7 +180,7 @@ function RunEvent({
               <summary className="text-link flex w-fit cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden">
                 <ChevronRight
                   aria-hidden
-                  className="size-4 shrink-0 group-open:rotate-90"
+                  className="size-4 shrink-0 transition-transform duration-200 group-open:rotate-90"
                 />
                 Подробнее
               </summary>
