@@ -302,6 +302,7 @@ Inside the Dev Container, from the repository root:
 | Regenerate database code (sqlc) | `make generate-db` |
 | Regenerate all code | `make generate` |
 | Lint the API spec | `make api-lint` |
+| Test how `deploy/install.sh` writes settings | `make shell-test` |
 | Web panel dev server (port 3000) | `make web-dev` |
 | Lint and check formatting (web) | `cd web && bun run lint` |
 | Fix formatting and imports (web) | `cd web && bun run format` |
@@ -363,8 +364,16 @@ database), use Docker Compose **from your computer's terminal**, not from
 the VS Code terminal. The Dev Container has no Docker inside it.
 
 ```bash
-cp .env.example .env
+(umask 077; sed \
+  -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
+  -e "s/^WOZNIAK_TOKEN=.*/WOZNIAK_TOKEN=$(openssl rand -hex 32)/" \
+  .env.example > .env)
 ```
+
+This fills in a random database password and sender token. The server refuses
+to start with a `change-me` token. On Windows run it in Git Bash. If you
+already have a `.env`, only replace a `change-me` token in it: an existing
+database keeps its old password.
 
 ```bash
 cp config/jobs.example.yaml config/jobs.yaml

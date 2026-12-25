@@ -29,8 +29,8 @@ A web panel shows the current state of every job.
 
 | Component | Path | Stack |
 |-----------|------|-------|
-| Wrapper   | `cmd/jobrun` | Go, standard library |
-| Agent     | `cmd/jobrun` (`jobrun agent`), `internal/hostcheck` | Go, standard library |
+| Wrapper   | `cmd/jobrun` | Go: `os/exec` and `net/http`, event types generated from the API contract |
+| Agent     | `cmd/jobrun` (`jobrun agent`), `internal/hostcheck`, `internal/hostmetrics` | Go: `net/http`, Prometheus text format |
 | Server    | `cmd/server`, `internal/` | Go, `net/http`, pgx, sqlc, goose |
 | Database  | `db/` | PostgreSQL + TimescaleDB |
 | Web panel | `web/` | Next.js, Tailwind CSS v4, shadcn/ui (Base UI), SWR |
@@ -46,11 +46,11 @@ down or unreachable. See [push and pull](api/README.md#push-and-pull).
 ```
 api/            HTTP API contract (OpenAPI) and request examples
 cmd/            entry points (server, jobrun)
-internal/       server and wrapper packages
+internal/       server packages and types shared with jobrun
 db/             SQL migrations and sqlc queries
 docs/           design documents (configuration, state model)
 web/            web panel
-deploy/         nginx config, systemd units
+deploy/         nginx image, installer, systemd units
 examples/       sample job commands
 config/         example configuration (no secrets)
 ```
@@ -85,8 +85,8 @@ EOF
 )
 ```
 
-For this demo, keep the `hosts` section empty if it is present in
-`config/jobs.yaml`. To monitor the VM itself, follow [the VM guide](docs/vm.md).
+The example file has no machines to poll. To monitor the VM itself, follow
+[the VM guide](docs/vm.md).
 
 ```sh
 docker compose up -d --build
@@ -104,16 +104,20 @@ lists four jobs, all "Ожидает запуска" (`pending`).
 ### 3. Start the demo jobs on a schedule
 
 ```sh
-sudo WOZNIAK_URL=http://localhost:8080 \
-  WOZNIAK_TOKEN="$(sed -n 's/^WOZNIAK_TOKEN=//p' .env)" \
-  deploy/install.sh
+sudo WOZNIAK_URL=http://localhost:8080 deploy/install.sh --env-file .env
 ```
+
+The script takes the token from `.env`. Do not put a token on the `sudo`
+command line or in its `--preserve-env` list: sudo writes the values to the
+system log. If you installed that way before, see
+[rotating the tokens](docs/vm.md#rotate-tokens).
 
 The script builds `jobrun` (with Go if it is installed, which must be 1.27 or
 newer, otherwise in a Docker container), installs it with the demo commands
 and systemd units, and enables a timer for each demo job. The timers fire every five
-minutes. To run jobs on another machine, clone the repository there and pass
-the address of the server as `WOZNIAK_URL`.
+minutes. To run jobs on another machine, clone the repository there, put
+`WOZNIAK_TOKEN=…` in a file with mode `0600`, and pass that file and the
+address of the server as `WOZNIAK_URL`.
 
 ### 4. Try the demo commands
 
@@ -210,7 +214,7 @@ The server derives two deadlines from the job settings:
 
 | State | In the panel | Meaning |
 |-------|--------------|---------|
-| `pending` | Ожидает запуска | No runs yet and the first start is not due |
+| `pending` | Ожидает запуска | No runs since monitoring started and the next start is not due |
 | `running` | Выполняется | The latest run started and its finish is not due |
 | `succeeded` | Успешно | The latest run finished with exit code `0` |
 | `failed` | Ошибка | The latest run finished with another exit code |
@@ -225,7 +229,13 @@ The server derives two deadlines from the job settings:
   `failed` and is marked late.
 - If both deadlines have passed, `finish_overdue` wins: a hung run holds the
   lock and blocks the next starts.
+- A run within its limit is never a missed start, even if it lasts longer than
+  the interval.
 - States are computed from the database, so a server restart changes nothing.
+- The run history of a job can be filtered by status and by lateness and sorted
+  from the newest or the oldest run. In the API these are the `status`, `late`
+  and `order` parameters of `GET /api/v1/jobs/{job_id}/runs`, see
+  [api/README.md](api/README.md#read-api-for-the-panel).
 
 The exact rules and worked examples are in
 [docs/state-model.md](docs/state-model.md).
@@ -282,15 +292,29 @@ Set `WOZNIAK_URL` and `WOZNIAK_TOKEN` to report a `start` before the command
 and a `finish` after it completes. Without either value, jobrun warns on
 stderr and runs the command without reporting.
 
-Each event gets up to ten HTTP attempts within its delivery budget, with a
-five-second timeout per attempt. Jobrun retries network errors and HTTP
-408, 429, 500, 502, 503, and 504. Retries send the same event, so the server
+Each event is retried until its delivery budget runs out: 10 seconds for the
+start and one minute for the finish by default. One attempt takes at most five
+seconds. Jobrun retries network errors and HTTP 408, 429, 500, 502, 503, and 504. Retries send the same event, so the server
 can recognize duplicates. See [jobrun configuration](docs/configuration.md#jobrun)
 for budgets, backoff, and environment overrides.
 
 The start attempts run before the command and finish attempts run after it.
 If delivery fails, jobrun logs the error to stderr (journald under systemd).
 The command still runs and jobrun returns the command's exit code.
+
+Jobrun passes SIGINT, SIGTERM, SIGHUP and SIGQUIT to the command. What a signal
+does depends on the moment:
+
+| Signal arrives | Command | Exit code | Finish event |
+|----------------|---------|-----------|--------------|
+| while the start is being sent | not started | `128 + signal` | sent within 5 s, with a note |
+| while the command runs | gets the signal | as the command ends | sent as usual |
+| while the finish is being sent | already done | the command's own | tried once more at once, up to 5 s |
+
+Ctrl+C and Ctrl+\ in a terminal reach the command directly, so jobrun does not
+repeat them. To stop such a foreground job from another terminal, send SIGTERM
+to jobrun rather than SIGINT. A signal ignored at the start, as under
+`nohup`, stays ignored.
 
 ## Limits
 
@@ -310,11 +334,18 @@ The command still runs and jobrun returns the command's exit code.
   shows no start or no finish confirmation.
 - **A skipped start is silent.** When the previous run still holds the lock,
   the new one exits with code `1` and sends nothing.
+- **A killed wrapper is silent.** SIGKILL, for example from the OOM killer,
+  ends jobrun without a finish event, and outside systemd the command may keep
+  running.
+- **Demo jobs run as root.** So does any job without a `User=` setting, see
+  [Run a job as another user](docs/vm.md#run-a-job-as-another-user).
 - **Reaction time.** The server checks deadlines on every request, and the
   panel refreshes every 10 s, so a change shows up within about 10 s.
 - **CPU and memory are approximate.** They are measured on Linux only, every
-  5 s, for the command itself and not for its whole process tree. Samples are
-  kept for 30 days, hourly totals for 180. Run history is never deleted.
+  5 s, for the command itself and not for its whole process tree. For a command
+  shorter than 5 s, peak memory is never shown below jobrun's own. Samples are
+  kept for 30 days, hourly totals for 180. The raw event log is kept for 90 days, run history
+  is never deleted.
 - **One server, one database.** There is no replication, and backups of the
   database are up to you.
 
