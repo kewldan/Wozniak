@@ -7,6 +7,15 @@ import sys
 DIRECTORY = "db/migrations/"
 MIGRATION = re.compile(r"([0-9]{5})_[^/]+\.sql")
 
+# 00003 could not be re-run after an interrupted first start. The fix changes
+# nothing on databases that applied it, so this exact rewrite is allowed once.
+ALLOWED_REWRITES = {
+    "00003_run_metrics_aggregates.sql": (
+        b"100644 blob 54dcfda330083f62a833592e8de71bb70a400594",
+        b"100644 blob 368fc31e57cb3c959f593fde30b8321419c65009",
+    ),
+}
+
 
 def tree(revision):
     listing = subprocess.check_output(
@@ -22,7 +31,8 @@ def tree(revision):
 
 def check(base, current):
     for name, metadata in base.items():
-        if current.get(name) != metadata:
+        replacement = current.get(name)
+        if replacement != metadata and ALLOWED_REWRITES.get(name) != (metadata, replacement):
             raise ValueError(
                 f"{DIRECTORY}{name} already exists in the base branch. "
                 "Restore it and add a new migration instead."

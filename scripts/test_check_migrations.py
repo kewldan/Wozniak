@@ -1,6 +1,8 @@
+import subprocess
 import unittest
+from pathlib import Path
 
-from check_migrations import check
+from check_migrations import ALLOWED_REWRITES, DIRECTORY, check
 
 
 class MigrationHistoryTest(unittest.TestCase):
@@ -23,3 +25,24 @@ class MigrationHistoryTest(unittest.TestCase):
                 check(self.base, {**self.base, name: self.blob})
         with self.assertRaisesRegex(ValueError, "00010_"):
             check(self.base, {**self.base, "00009_a.sql": self.blob, "00009_b.sql": self.blob})
+
+    def test_pinned_rewrite(self):
+        name = "00003_run_metrics_aggregates.sql"
+        old, new = ALLOWED_REWRITES[name]
+        check({name: old}, {name: new})
+        check({name: new}, {name: new})
+        for before, after in ((old, self.blob), (self.blob, new), (new, old)):
+            with self.subTest(before=before, after=after), self.assertRaisesRegex(ValueError, name):
+                check({name: before}, {name: after})
+        with self.assertRaisesRegex(ValueError, name):
+            check({name: old}, {})
+        with self.assertRaisesRegex(ValueError, self.original):
+            check({self.original: old}, {self.original: new})
+
+    def test_pinned_rewrite_matches_the_file(self):
+        root = Path(__file__).resolve().parent.parent
+        for name, (_, new) in ALLOWED_REWRITES.items():
+            blob = subprocess.check_output(
+                ["git", "hash-object", root / DIRECTORY / name], cwd=root
+            )
+            self.assertEqual(new, b"100644 blob " + blob.strip())
