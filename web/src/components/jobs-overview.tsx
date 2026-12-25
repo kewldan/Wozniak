@@ -1,213 +1,180 @@
 "use client";
 
-import { Search } from "lucide-react";
 import Link from "next/link";
-
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useJobs } from "@/lib/api-hooks";
 import { formatRunDuration } from "@/lib/format-monitoring";
-import { issue, type Job, orderJobs, reason } from "@/lib/job-view";
-import { CopyIdentifier } from "./copy-identifier";
-import { HostsSection } from "./hosts";
-import { JobTable } from "./job-table";
-import { RowsSkeleton, Skeleton } from "./loading-skeleton";
 import {
+  advice,
+  filterJobs,
+  hasOldRun,
+  issue,
+  type Job,
+  orderJobs,
+  type StateFilter,
+  sortKeys,
+} from "@/lib/job-view";
+import { parseJobView } from "@/lib/url-state";
+import { useRememberView, useUrlState } from "@/lib/use-url-state";
+import { CopyIdentifier } from "./copy-identifier";
+import { DeadlineCell } from "./deadline-cell";
+import { JobFilterBar, JobSearch } from "./filter-controls";
+import { HostsSection } from "./hosts";
+import { HostsSummary } from "./hosts-summary";
+import { InspectorSkeleton, RowsSkeleton } from "./loading-skeleton";
+import { LongText } from "./long-text";
+import {
+  Advice,
   isLateFinish,
   LateMark,
   PageMessage,
   RequestError,
   StatusBadge,
-  statusAppearance,
 } from "./monitoring";
+import { JobDeadline, Timestamp } from "./timestamp";
 
-import { Timestamp } from "./timestamp";
+// The journal has no column with the weekly success rate.
+const sorts = sortKeys.filter((key) => key !== "success");
+const narrowQuery = "(width < 1080px)";
 
-const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`;
-
-function filterJobs(jobs: Job[], query: string) {
-  const search = query.trim().toLowerCase();
-  return jobs.filter((job) =>
-    [job.name, job.id, statusAppearance[job.state].label, reason(job)]
-      .join(" ")
-      .toLowerCase()
-      .includes(search),
-  );
+function subscribeToWidth(callback: () => void) {
+  const query = window.matchMedia(narrowQuery);
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
 }
 
-function JobSearch({
-  query,
-  onChange,
-}: {
-  query: string;
-  onChange: (query: string) => void;
-}) {
-  return (
-    <label className="job-search">
-      <Search aria-hidden="true" />
-      <input
-        type="search"
-        aria-label="Поиск задач"
-        placeholder="Поиск задач"
-        value={query}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
+function useIsNarrow() {
+  return useSyncExternalStore(
+    subscribeToWidth,
+    () => window.matchMedia(narrowQuery).matches,
+    () => false,
   );
 }
 
 export function JobsOverview() {
-  const { data, error, isLoading, mutate } = useJobs();
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState(0);
-  const [selected, setSelected] = useState<string>();
-  const filtersRef = useRef<HTMLDivElement>(null);
-  const filterRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
-  const jobs = filterJobs(orderJobs(data?.items ?? []), query);
-  const groups = [
-    { name: "Все", items: jobs },
-    { name: "Требуют внимания", items: jobs.filter(issue) },
-    { name: "В работе", items: jobs.filter((j) => j.state === "running") },
+  const { data, error, isLoading, mutate, updatedAt } = useJobs();
+  const [params, update] = useUrlState();
+  const view = parseJobView(params, sorts);
+  const { query, state, host, sort } = view;
+  const narrow = useIsNarrow();
+  useRememberView("list");
+
+  const all = data?.items ?? [];
+  const matching = filterJobs(all, { query, host, state: null });
+  const shown = orderJobs(
+    filterJobs(all, { query, host, state }),
+    sort.key,
+    sort.desc,
+  );
+  const tabs: { name: string; state: StateFilter; count: number }[] = [
+    { name: "Все", state: null, count: matching.length },
+    {
+      name: "Требуют внимания",
+      state: "problems",
+      count: matching.filter(issue).length,
+    },
+    {
+      name: "Выполняются",
+      state: "running",
+      count: matching.filter((job) => job.state === "running").length,
+    },
   ];
-  const shown = groups[filter].items;
-  const current = shown.find((j) => j.id === selected) ?? shown[0];
 
-  useLayoutEffect(() => {
-    if (!data) return;
-    const container = filtersRef.current;
-    const active = filterRefs.current[filter];
-    if (!container || !active) return;
-    let disposed = false;
+  // The inspector keeps its job when polling reorders the list or moves the
+  // job out of the filter; only the visitor's own changes choose another one.
+  const filterKey = JSON.stringify([query, state, host]);
+  const [pinned, setPinned] = useState({ id: "", filterKey, open: false });
+  const kept = (pinned.filterKey === filterKey ? all : shown).find(
+    (job) => job.id === pinned.id,
+  );
+  const current = kept ?? shown[0];
+  if (current && (current.id !== pinned.id || pinned.filterKey !== filterKey)) {
+    setPinned({ id: current.id, filterKey, open: !!kept && pinned.open });
+  }
 
-    function update() {
-      if (disposed) return;
-      const next = {
-        left: active?.offsetLeft ?? 0,
-        width: active?.offsetWidth ?? 0,
-      };
-      setIndicator((previous) =>
-        previous.left === next.left && previous.width === next.width
-          ? previous
-          : next,
-      );
-    }
-
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(container);
-    for (const button of filterRefs.current) {
-      if (button) observer.observe(button);
-    }
-    document.fonts?.ready.then(update);
-    return () => {
-      disposed = true;
-      observer.disconnect();
-    };
-  }, [filter, data]);
+  const details = current && <Inspector key={current.id} job={current} />;
+  const expanded = narrow && pinned.open;
 
   return (
-    <div className="journal">
+    <div className="journal" data-stale={!!error || undefined}>
       <div className="journal-main">
         <div className="table-heading">
-          <h1>Задачи</h1>
-          <JobSearch query={query} onChange={setQuery} />
+          <div>
+            <h1>Задачи</h1>
+            <HostsSummary />
+          </div>
+          <JobSearch query={query} update={update} />
         </div>
-        {error && (
-          <RequestError error={error} retry={() => mutate()} stale={!!data} />
+        {error !== undefined && (
+          <RequestError
+            error={error}
+            retry={() => mutate()}
+            updatedAt={updatedAt}
+            stale={!!data}
+          />
         )}
         {!error && !data && isLoading && (
           <RowsSkeleton label="Загрузка списка задач" />
         )}
-        {data && (
+        {data && data.items.length === 0 && (
+          <PageMessage>
+            Задачи пока не настроены. Опишите их в config/jobs.yaml и
+            перезапустите сервер.
+          </PageMessage>
+        )}
+        {all.length > 0 && (
           <>
-            <div className="filters" ref={filtersRef}>
-              {groups.map(({ name, items }, index) => (
-                <button
-                  type="button"
-                  key={name}
-                  ref={(node) => {
-                    filterRefs.current[index] = node;
-                  }}
-                  aria-pressed={filter === index}
-                  onClick={() => setFilter(index)}
-                >
-                  {name} <span>{items.length}</span>
-                </button>
-              ))}
-              <span
-                className="filters-indicator"
-                aria-hidden="true"
-                style={{
-                  width: indicator.width,
-                  transform: `translateX(${indicator.left}px)`,
-                }}
-              />
-            </div>
+            <StateTabs
+              tabs={tabs}
+              state={state}
+              onChange={(next) => update({ state: next })}
+            />
+            <JobFilterBar
+              jobs={all}
+              view={view}
+              sorts={sorts}
+              update={update}
+            />
+            <p className="hint result-count" role="status">
+              Показано {shown.length} из {all.length}
+            </p>
             {shown.length === 0 ? (
               <PageMessage>
-                {data.items.length
-                  ? "Нет подходящих задач."
-                  : "Задачи пока не настроены."}
+                Нет задач с такими условиями. Измените запрос или сбросьте
+                фильтры.
               </PageMessage>
             ) : (
-              <div className="journal-list" key={filter}>
+              <div className="journal-list">
                 <div className="journal-row labels">
                   <span>Задача</span>
                   <span>Состояние</span>
                   <span>Последний запуск</span>
-                  <span>Старт не позже</span>
+                  <span>Контрольный срок</span>
                 </div>
                 {shown.map((job, index) => {
-                  const run = job.last_run;
-                  const lastRunAt = run?.started_at ?? run?.finished_at;
+                  const selected = current?.id === job.id;
+                  const open = expanded && selected;
                   return (
-                    <button
-                      type="button"
-                      className="journal-row motion-row"
-                      style={{
-                        animationDelay: `${Math.min(index, 8) * 25}ms`,
-                      }}
-                      key={job.id}
-                      data-state={job.state}
-                      aria-pressed={current === job}
-                      onClick={() => {
-                        setSelected(job.id);
-                        if (window.matchMedia("(width < 1080px)").matches)
-                          document.getElementById("inspector")?.focus();
-                      }}
-                    >
-                      <strong>{job.name}</strong>
-                      <span>
-                        <StatusBadge state={job.state} />
-                        <span className="text-muted-foreground mt-1 block text-xs wrap-anywhere">
-                          Машина · {run?.host ?? "—"}
-                        </span>
-                        {isLateFinish(job.last_run) && (
-                          <LateMark>С опозданием</LateMark>
-                        )}
-                      </span>
-                      <span>
-                        <small>Последний запуск</small>
-                        {lastRunAt ? (
-                          <>
-                            {!run?.started_at && "Завершение · "}
-                            <Timestamp
-                              value={lastRunAt}
-                              now={data.server_time}
-                            />
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </span>
-                      <span>
-                        <small>Старт не позже</small>
-                        <Timestamp
-                          value={job.next_start_due_at}
-                          now={data.server_time}
-                        />
-                      </span>
-                    </button>
+                    <Fragment key={job.id}>
+                      <JobRow
+                        job={job}
+                        index={index}
+                        // On a narrow screen the row opens its details below.
+                        {...(narrow
+                          ? { "aria-expanded": open }
+                          : { "aria-pressed": selected })}
+                        onClick={() =>
+                          setPinned({ id: job.id, filterKey, open: !open })
+                        }
+                      />
+                      {open && details}
+                    </Fragment>
                   );
                 })}
               </div>
@@ -215,32 +182,134 @@ export function JobsOverview() {
           </>
         )}
       </div>
-      {!error && !data && isLoading && (
-        <aside
-          role="status"
-          aria-label="Загрузка выбранной задачи"
-          className="space-y-3"
-        >
-          <Skeleton className="h-7 w-4/5" />
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-16 w-full" />
-        </aside>
-      )}
-      {current && (
-        <Inspector key={current.id} job={current} now={data?.server_time} />
-      )}
-      <div className="machine-list">
+      <div className="journal-side">
+        {!error && !data && isLoading && <InspectorSkeleton />}
+        {!narrow && details}
+      </div>
+      <div className="machine-list" id="machines" tabIndex={-1}>
         <HostsSection hideError={!!error} />
       </div>
     </div>
   );
 }
-function Inspector({ job, now }: { job: Job; now?: string }) {
+
+function StateTabs({
+  tabs,
+  state,
+  onChange,
+}: {
+  tabs: { name: string; state: StateFilter; count: number }[];
+  state: StateFilter;
+  onChange: (state: StateFilter) => void;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `state` moves the pressed tab.
+  useLayoutEffect(() => {
+    const element = container.current;
+    if (!element) return;
+
+    function measure() {
+      const active = element?.querySelector<HTMLElement>(
+        '[aria-pressed="true"]',
+      );
+      setIndicator({
+        left: active?.offsetLeft ?? 0,
+        width: active?.offsetWidth ?? 0,
+      });
+    }
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const button of element.querySelectorAll("button"))
+      observer.observe(button);
+    return () => observer.disconnect();
+  }, [state]);
+
+  return (
+    <div className="filters" ref={container}>
+      {tabs.map((tab) => (
+        <button
+          type="button"
+          key={tab.name}
+          aria-pressed={state === tab.state}
+          onClick={() => onChange(tab.state)}
+        >
+          {tab.name} <span>{tab.count}</span>
+        </button>
+      ))}
+      <span
+        className="filters-indicator"
+        aria-hidden="true"
+        style={{
+          width: indicator.width,
+          transform: `translateX(${indicator.left}px)`,
+        }}
+      />
+    </div>
+  );
+}
+
+function JobRow({
+  job,
+  index,
+  ...props
+}: { job: Job; index: number } & React.ComponentProps<"button">) {
+  const run = job.last_run;
+  return (
+    <button
+      type="button"
+      className="journal-row motion-row"
+      style={{ animationDelay: `${Math.min(index, 8) * 25}ms` }}
+      data-state={job.state}
+      {...props}
+    >
+      <strong>{job.name}</strong>
+      <span>
+        <StatusBadge state={job.state} />
+        <span className="text-muted-foreground mt-1 block text-xs wrap-anywhere">
+          Машина · {run?.host ?? "—"}
+        </span>
+      </span>
+      <span>
+        <small>Последний запуск</small>
+        <span>
+          {run ? (
+            <>
+              {!run.started_at && "завершён "}
+              <Timestamp value={run.started_at ?? run.finished_at} />
+            </>
+          ) : (
+            "—"
+          )}
+          {/* A missed start must not hide that the last run failed. */}
+          {job.state === "start_overdue" && run && (
+            <span className="run-result" data-state={run.status}>
+              <StatusBadge state={run.status} />
+            </span>
+          )}
+          {isLateFinish(run) && (
+            <span className="block">
+              <LateMark>С опозданием</LateMark>
+            </span>
+          )}
+        </span>
+      </span>
+      <span>
+        <small>Контрольный срок</small>
+        <DeadlineCell job={job} />
+      </span>
+    </button>
+  );
+}
+
+function Inspector({ job }: { job: Job }) {
   const run = job.last_run;
   return (
     <aside
       id="inspector"
-      tabIndex={-1}
       aria-label="Выбранная задача"
       className="motion-enter"
     >
@@ -251,22 +320,38 @@ function Inspector({ job, now }: { job: Job; now?: string }) {
       <StatusBadge state={job.state} />
       <p className="hint">Машина последнего запуска · {run?.host ?? "—"}</p>
       <p className="hint">
-        Старт не позже · <Timestamp value={job.next_start_due_at} now={now} />
+        <JobDeadline job={job} />
       </p>
+      <Advice>
+        {advice(job.state, {
+          jobId: job.id,
+          host: run?.host,
+          code: run?.exit_code,
+        })}
+      </Advice>
       <hr />
       <h3>Последний запуск</h3>
       {run ? (
         <>
           <p className="hint">
             {run.started_at ? (
-              <Timestamp value={run.started_at} now={now} />
+              <>
+                Старт <Timestamp value={run.started_at} />
+              </>
             ) : (
               "Старт не получен"
             )}
           </p>
-          <StatusBadge state={run.status} />
+          {hasOldRun(job) ? (
+            <p>
+              Запуск из прошлого периода наблюдения. На текущее состояние задачи
+              он не влияет.
+            </p>
+          ) : (
+            <StatusBadge state={run.status} />
+          )}
           {isLateFinish(run) && <LateMark>С опозданием</LateMark>}
-          {run.message && <p>{run.message}</p>}
+          {run.message && <LongText>{run.message}</LongText>}
           <dl className="fields">
             <div>
               <dt>Код выхода</dt>
@@ -281,7 +366,7 @@ function Inspector({ job, now }: { job: Job; now?: string }) {
               <dd>
                 <Timestamp
                   value={run.finished_at ?? run.finish_due_at}
-                  now={now}
+                  future={!run.finished_at}
                 />
               </dd>
             </div>
@@ -296,39 +381,12 @@ function Inspector({ job, now }: { job: Job; now?: string }) {
       ) : (
         <p>Запусков пока нет.</p>
       )}
-      <Link className="text-link font-semibold" href={jobPath(job.id)}>
+      <Link
+        className="touch-target text-link font-semibold"
+        href={`/jobs/${encodeURIComponent(job.id)}`}
+      >
         История запусков
       </Link>
     </aside>
-  );
-}
-export function JobsTable() {
-  const { data, error, isLoading, mutate } = useJobs();
-  const [query, setQuery] = useState("");
-
-  return (
-    <div className="registry">
-      {!data && <h1>Все задачи</h1>}
-      <div className="space-y-3">
-        {error && (
-          <RequestError
-            error={error}
-            retry={() => mutate()}
-            stale={Boolean(data)}
-          />
-        )}
-        {!error && !data && isLoading && (
-          <RowsSkeleton label="Загрузка списка задач" />
-        )}
-      </div>
-      {data && (
-        <JobTable
-          jobs={data.items}
-          shown={filterJobs(data.items, query)}
-          now={data.server_time}
-          search={<JobSearch query={query} onChange={setQuery} />}
-        />
-      )}
-    </div>
   );
 }

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { JobsOverview } from "@/components/jobs-overview";
+import { JournalSkeleton } from "@/components/loading-skeleton";
 
 export const metadata: Metadata = {
   title: "Журнал задач | Wozniak",
@@ -8,5 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default function Home() {
-  return <JobsOverview />;
+  return (
+    <Suspense fallback={<JournalSkeleton />}>
+      <JobsOverview />
+    </Suspense>
+  );
 }

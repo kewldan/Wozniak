@@ -7,10 +7,16 @@ if (apiMode !== undefined && apiMode !== "mock" && apiMode !== "real") {
   );
 }
 
+// Mock data is for local work and demos: a production build shows it only when
+// asked explicitly.
+const resolvedApiMode =
+  apiMode ?? (process.env.NODE_ENV === "production" ? "real" : "mock");
+
 const devApiUrl = process.env.WOZNIAK_DEV_API_URL ?? "http://localhost:8080";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  env: { NEXT_PUBLIC_API_MODE: resolvedApiMode },
   cacheComponents: true,
   partialPrefetching: true,
   allowedDevOrigins: ["127.0.0.1"],

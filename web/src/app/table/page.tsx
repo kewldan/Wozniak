@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { JobsTable } from "@/components/jobs-overview";
+import { Suspense } from "react";
+import { JobsTable } from "@/components/job-table";
+import { TableSkeleton } from "@/components/loading-skeleton";
 
 export const metadata: Metadata = {
   title: "Таблица задач",
@@ -8,5 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default function TablePage() {
-  return <JobsTable />;
+  return (
+    <Suspense fallback={<TableSkeleton />}>
+      <JobsTable />
+    </Suspense>
+  );
 }

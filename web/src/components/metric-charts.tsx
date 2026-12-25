@@ -1,13 +1,16 @@
 "use client";
 
+import { useId } from "react";
 import {
   Area,
   Bar,
   CartesianGrid,
+  Cell,
   ComposedChart,
   XAxis,
   YAxis,
 } from "recharts";
+import { chartTooltip } from "@/components/chart-tooltip";
 import { useTimePreferences } from "@/components/display-settings";
 import { ChartSkeleton } from "@/components/loading-skeleton";
 import { PageMessage, RequestError } from "@/components/monitoring";
@@ -15,32 +18,59 @@ import {
   type ChartConfig,
   ChartContainer,
   ChartTooltip,
-  ChartTooltipContent,
 } from "@/components/ui/chart";
 import { useJobTrend, useRunMetrics } from "@/lib/api-hooks";
 import {
-  formatCompactTime,
+  formatAxisTime,
   formatDuration,
-  formatInterval,
   formatTimestamp,
 } from "@/lib/format-monitoring";
+import { stateLabel } from "@/lib/job-view";
+import { useServerNow } from "@/lib/server-clock";
 import { useInitialAnimation } from "@/lib/use-motion";
 
+const chartHeight = 176;
 const chartGrid = "metrics grid min-w-0 md:grid-cols-2";
 const bytesPerMiB = 1024 ** 2;
 const axisNumber = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
+const formatMemory = (value: number) => `${axisNumber.format(value)} МиБ`;
 const memoryColor = "var(--chart-2)";
 
-type Point = { fill?: string; x: number; value: number | null };
+type Outcome = "succeeded" | "late" | "failed";
+type Point = {
+  x: number;
+  value: number | null;
+  outcome?: Outcome;
+  /** Wording of the outcome for the tooltip. */
+  note?: string;
+};
+
+const outcomes: Record<Outcome, { label: string; color: string }> = {
+  succeeded: { label: "Успешно", color: "var(--primary)" },
+  late: { label: "Успешно с опозданием", color: "var(--warning)" },
+  failed: { label: "Ошибка", color: "var(--failure)" },
+};
+
+/** Long durations are read in minutes or hours, not in thousands of seconds. */
+function durationScale(milliseconds: number) {
+  if (milliseconds >= 7_200_000) return { unit: "Часы", size: 3_600_000 };
+  if (milliseconds >= 120_000) return { unit: "Минуты", size: 60_000 };
+  return { unit: "Секунды", size: 1_000 };
+}
 
 export function RunMetricsCharts({
   runId,
+  finished,
   parentFailed,
 }: {
   runId: string;
+  finished: boolean;
   parentFailed: boolean;
 }) {
-  const { data, error, isLoading, mutate } = useRunMetrics(runId);
+  const { data, error, isLoading, mutate, updatedAt } = useRunMetrics(
+    runId,
+    finished,
+  );
   const samples = data?.samples ?? [];
 
   return (
@@ -49,8 +79,13 @@ export function RunMetricsCharts({
       {isLoading && !data && !error && (
         <ChartSkeleton label="Загрузка метрик" />
       )}
-      {error && !parentFailed && (
-        <RequestError error={error} retry={() => mutate()} stale={!!data} />
+      {error !== undefined && !parentFailed && (
+        <RequestError
+          error={error}
+          retry={() => mutate()}
+          updatedAt={updatedAt}
+          stale={!!data}
+        />
       )}
       {data &&
         (samples.length === 0 ? (
@@ -75,6 +110,7 @@ export function RunMetricsCharts({
                 value: sample.cpu_percent,
               }))}
               formatTick={formatDuration}
+              formatValue={(value) => `${axisNumber.format(value)} %`}
               elapsedTime
             />
             <MetricChart
@@ -91,6 +127,7 @@ export function RunMetricsCharts({
                 value: sample.rss_bytes / bytesPerMiB,
               }))}
               formatTick={formatDuration}
+              formatValue={formatMemory}
               color={memoryColor}
               elapsedTime
             />
@@ -112,14 +149,13 @@ export function RunMetricsCharts({
 export function JobTrendCharts({
   jobId,
   parentFailed,
-  now,
 }: {
   jobId: string;
   parentFailed: boolean;
-  now?: string;
 }) {
-  const preferences = useTimePreferences();
-  const { data, error, isLoading, mutate } = useJobTrend(jobId);
+  const { timeZone } = useTimePreferences();
+  const now = useServerNow();
+  const { data, error, isLoading, mutate, updatedAt } = useJobTrend(jobId);
   const items = data?.items ?? [];
   const newest = items.at(-1)?.finished_at;
   const memoryPoints = items.map((run, x) => ({
@@ -130,18 +166,18 @@ export function JobTrendCharts({
   const hasMemory = memoryPoints.some((point) => point.value !== null);
   const hasMissingMemory = memoryPoints.some((point) => point.value === null);
 
+  const longest = Math.max(0, ...items.map((run) => run.duration_ms));
+  const scale = durationScale(longest);
+
   function formatTick(index: number) {
     const date = items[index]?.finished_at;
-    return date && newest
-      ? formatCompactTime(date, newest, preferences.timeZone)
-      : "";
+    return date && newest ? formatAxisTime(date, newest, timeZone) : "";
   }
 
   function formatLabel(index: number) {
     const date = items[index]?.finished_at;
     if (!date) return "";
-    const { text, alternate } = formatTimestamp(date, now, preferences);
-    return `${text} · ${alternate}`;
+    return formatTimestamp(date, now, timeZone).full;
   }
 
   return (
@@ -150,8 +186,13 @@ export function JobTrendCharts({
       {isLoading && !data && !error && (
         <ChartSkeleton label="Загрузка трендов" />
       )}
-      {error && !parentFailed && (
-        <RequestError error={error} retry={() => mutate()} stale={!!data} />
+      {error !== undefined && !parentFailed && (
+        <RequestError
+          error={error}
+          retry={() => mutate()}
+          updatedAt={updatedAt}
+          stale={!!data}
+        />
       )}
       {data && !items.length && (
         <PageMessage>Завершённых запусков пока нет.</PageMessage>
@@ -160,15 +201,25 @@ export function JobTrendCharts({
         <div className={chartGrid}>
           <MetricChart
             title="Длительность"
-            unit="с"
+            unit={scale.unit}
             xLabel="Завершение"
             points={items.map((run, x) => ({
               x,
-              value: run.duration_ms / 1000,
-              fill: run.late ? "var(--warning)" : "var(--primary)",
+              value: run.duration_ms / scale.size,
+              outcome:
+                run.status === "failed"
+                  ? "failed"
+                  : run.late
+                    ? "late"
+                    : "succeeded",
+              note:
+                run.status === "failed"
+                  ? `${stateLabel(run.status)}, код ${run.exit_code}${run.late ? ", с опозданием" : ""}`
+                  : undefined,
             }))}
             formatTick={formatTick}
             formatLabel={formatLabel}
+            formatValue={(value) => formatDuration(value * scale.size)}
           />
           {hasMemory ? (
             <MetricChart
@@ -178,6 +229,7 @@ export function JobTrendCharts({
               points={memoryPoints}
               formatTick={formatTick}
               formatLabel={formatLabel}
+              formatValue={formatMemory}
               color={memoryColor}
               note={
                 hasMissingMemory
@@ -206,6 +258,7 @@ function MetricChart({
   points,
   formatTick,
   formatLabel = formatTick,
+  formatValue,
   color = "var(--primary)",
   elapsedTime = false,
   note,
@@ -217,6 +270,7 @@ function MetricChart({
   points: Point[];
   formatTick: (value: number) => string;
   formatLabel?: (value: number) => string;
+  formatValue: (value: number) => string;
   color?: string;
   elapsedTime?: boolean;
   note?: string;
@@ -226,6 +280,10 @@ function MetricChart({
     peakValue ?? points.reduce((max, p) => Math.max(max, p.value ?? 0), 0);
   const showDots = points.length <= 40;
   const animate = useInitialAnimation(700);
+  const present = (Object.keys(outcomes) as Outcome[]).filter((outcome) =>
+    points.some((point) => point.outcome === outcome),
+  );
+  const hatch = `failed-${useId().replaceAll(":", "")}`;
   const config: ChartConfig = { value: { label: title, color } };
 
   return (
@@ -233,21 +291,28 @@ function MetricChart({
       <figcaption className="mb-3 flex flex-wrap items-baseline gap-x-2">
         <span className="text-lg font-bold">{title}</span>
         <span className="ml-auto text-sm font-bold" style={{ color }}>
-          {elapsedTime ? "Пик" : "Максимум"}{" "}
-          {unit === "с" && peak >= 60
-            ? formatInterval(Math.round(peak))
-            : `${axisNumber.format(peak)} ${unit === "% одного ядра" ? "%" : unit}`}
+          {elapsedTime ? "Пик" : "Максимум"} {formatValue(peak)}
         </span>
-        <span className="text-muted-foreground w-full text-xs">
-          {unit === "с" ? "Секунды" : unit}
-        </span>
+        <span className="text-muted-foreground w-full text-xs">{unit}</span>
       </figcaption>
       <ChartContainer config={config} className="aspect-auto h-44 w-full">
         <ComposedChart
           data={points}
-          title={`${title}, ${unit}. ${xLabel}.`}
+          aria-label={`${title}, ${unit}. ${xLabel}.`}
           margin={{ top: 8, right: 14, bottom: 0, left: 0 }}
         >
+          <defs>
+            <pattern
+              id={hatch}
+              width="6"
+              height="6"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <rect width="6" height="6" fill="var(--failure)" />
+              <rect width="2" height="6" fill="var(--card)" opacity="0.55" />
+            </pattern>
+          </defs>
           <CartesianGrid stroke="var(--border)" vertical={false} />
           <XAxis
             dataKey="x"
@@ -274,39 +339,18 @@ function MetricChart({
             axisLine={false}
           />
           <ChartTooltip
+            {...chartTooltip<Point>(
+              chartHeight,
+              ({ x, value, outcome, note }) => ({
+                label: formatLabel(x),
+                value: value === null ? "нет замера" : formatValue(value),
+                note: note ?? (outcome && outcomes[outcome].label),
+              }),
+            )}
             cursor={
               elapsedTime
                 ? { stroke: "var(--border)" }
                 : { fill: "var(--muted)" }
-            }
-            isAnimationActive={false}
-            content={
-              <ChartTooltipContent
-                labelFormatter={(_label, payload) => {
-                  const point = payload?.[0]?.payload as Point | undefined;
-                  return point ? formatLabel(point.x) : "";
-                }}
-                formatter={(value, name, item) => (
-                  <>
-                    <div
-                      className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                      style={{
-                        backgroundColor: item?.payload?.fill ?? color,
-                      }}
-                    />
-                    <div className="flex flex-1 items-center justify-between leading-none">
-                      <span className="text-muted-foreground">
-                        {String(name)}
-                      </span>
-                      <span className="text-foreground font-mono font-medium tabular-nums">
-                        {typeof value === "number"
-                          ? `${axisNumber.format(value)} ${unit}`
-                          : "—"}
-                      </span>
-                    </div>
-                  </>
-                )}
-              />
             }
           />
           {elapsedTime ? (
@@ -318,7 +362,7 @@ function MetricChart({
               stroke={color}
               strokeWidth={2}
               dot={showDots ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
-              activeDot={{ r: 4 }}
+              activeDot={{ r: 5, stroke: "var(--card)", strokeWidth: 2 }}
               connectNulls={false}
               isAnimationActive={animate}
               animationDuration={550}
@@ -334,11 +378,44 @@ function MetricChart({
               isAnimationActive={animate}
               animationDuration={500}
               animationEasing="ease-out"
-            />
+              activeBar={{ stroke: "var(--foreground)", strokeWidth: 2 }}
+            >
+              {points.map(({ x, outcome }) => (
+                <Cell
+                  key={x}
+                  fill={
+                    outcome === "failed"
+                      ? `url(#${hatch})`
+                      : outcome
+                        ? outcomes[outcome].color
+                        : color
+                  }
+                />
+              ))}
+            </Bar>
           )}
         </ComposedChart>
       </ChartContainer>
       <p className="text-muted-foreground text-center text-xs">{xLabel}</p>
+      {present.length > 0 && (
+        <ul className="text-muted-foreground mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
+          {present.map((outcome) => (
+            <li key={outcome} className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className={`size-2.5 rounded-[2px] ${outcome === "failed" ? "failed-swatch" : ""}`}
+                style={
+                  outcome === "failed"
+                    ? undefined
+                    : { backgroundColor: outcomes[outcome].color }
+                }
+              />
+              {outcomes[outcome].label}:{" "}
+              {points.filter((point) => point.outcome === outcome).length}
+            </li>
+          ))}
+        </ul>
+      )}
       {note && <p className="text-muted-foreground mt-2 text-xs">{note}</p>}
     </figure>
   );

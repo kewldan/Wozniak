@@ -1,38 +1,19 @@
+"use client";
+
+import { TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Skeleton } from "@/components/loading-skeleton";
-import { ApiError } from "@/lib/api-client";
-import type { components } from "@/lib/api-types";
+import { useTimePreferences } from "@/components/display-settings";
+import { StatusPage } from "@/components/status-page";
+import { Button } from "@/components/ui/button";
+import { describeRequestError } from "@/lib/api-error";
+import { formatClock, formatZone } from "@/lib/format-monitoring";
+import { stateLabel } from "@/lib/job-view";
 
-type RunStatus = components["schemas"]["RunStatus"];
-type State = components["schemas"]["JobState"] | RunStatus;
-
-export const statusAppearance: Record<State, { label: string }> = {
-  pending: {
-    label: "Ожидание",
-  },
-  running: {
-    label: "Выполняется",
-  },
-  succeeded: {
-    label: "Успешно",
-  },
-  failed: {
-    label: "Ошибка",
-  },
-  finish_overdue: {
-    label: "Просрочен финиш",
-  },
-  start_overdue: {
-    label: "Просрочен старт",
-  },
-};
-
-export function StatusBadge({ state }: { state: State }) {
-  const { label } = statusAppearance[state];
+export function StatusBadge({ state }: { state: string }) {
   return (
     <span className="state" data-state={state}>
       <span key={state} className="state-label">
-        {label}
+        {stateLabel(state)}
       </span>
     </span>
   );
@@ -48,16 +29,10 @@ export function LateMark({ children }: { children: ReactNode }) {
   return <span className="late-mark text-xs">{children}</span>;
 }
 
-export function PageMessage({
-  children,
-  role = "status",
-}: {
-  children: ReactNode;
-  role?: "status" | "alert";
-}) {
+export function PageMessage({ children }: { children: ReactNode }) {
   return (
     <p
-      role={role}
+      role="status"
       className="bg-card text-muted-foreground rounded-xl border p-5"
     >
       {children}
@@ -65,88 +40,94 @@ export function PageMessage({
   );
 }
 
+export function Advice({ children }: { children: string | null }) {
+  return children && <p className="advice">{children}</p>;
+}
+
+/**
+ * Failed request. Without data it fills the place of the block; with data on
+ * the page it is a banner that says how old they are.
+ */
 export function RequestError({
   error,
-  notFound,
   retry,
+  updatedAt,
   stale = false,
+  heading = "h2",
 }: {
   error: unknown;
-  notFound?: string;
-  retry: () => Promise<unknown>;
+  retry: () => unknown;
+  updatedAt?: number;
   stale?: boolean;
+  heading?: "h1" | "h2";
 }) {
   const [retrying, setRetrying] = useState(false);
-  const missing =
-    error instanceof ApiError && error.code === "not_found" && notFound;
+  const { timeZone } = useTimePreferences();
+  const { title, hint, reload } = describeRequestError(error);
 
   async function retryRequest() {
     setRetrying(true);
     try {
       await retry();
+    } catch {
+      // The hook keeps the new error, and this block shows it.
     } finally {
       setRetrying(false);
     }
   }
 
-  return (
-    <PageMessage role="alert">
-      <span className="font-medium">
-        {missing || requestErrorMessage(error)}
-      </span>
-      {stale && " Показаны последние загруженные данные."}{" "}
-      {!missing && (
-        <button
-          type="button"
-          className="text-link min-h-9 px-1 font-medium underline underline-offset-4 disabled:opacity-65"
-          disabled={retrying}
-          onClick={retryRequest}
-        >
-          <span className="grid items-center">
-            <span
-              className={
-                retrying
-                  ? "invisible col-start-1 row-start-1"
-                  : "col-start-1 row-start-1"
-              }
-            >
-              Повторить
-            </span>
-            {retrying && (
-              <span
-                className="col-start-1 row-start-1"
-                role="status"
-                aria-label="Повтор запроса"
-              >
-                <Skeleton className="h-4 w-full bg-current/20" />
-              </span>
-            )}
-          </span>
-        </button>
+  const actions = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        aria-disabled={retrying}
+        onClick={retrying ? undefined : retryRequest}
+      >
+        {retrying ? "Повторяем…" : "Повторить"}
+      </Button>
+      {reload && (
+        <Button type="button" onClick={() => window.location.reload()}>
+          Обновить страницу
+        </Button>
       )}
-    </PageMessage>
+    </>
   );
-}
 
-function requestErrorMessage(error: unknown) {
-  if (error instanceof Error && error.name === "TimeoutError") {
-    return "Сервер API не ответил вовремя.";
+  if (!stale) {
+    return (
+      <StatusPage
+        title={title}
+        heading={heading}
+        role="alert"
+        actions={actions}
+      >
+        <p>{hint}</p>
+      </StatusPage>
+    );
   }
-  if (
-    error instanceof TypeError ||
-    (error instanceof ApiError && error.status >= 500)
-  ) {
-    return "Сервер API недоступен.";
-  }
-  return "Не удалось загрузить данные.";
+
+  const time = updatedAt ? new Date(updatedAt) : null;
+  return (
+    <div role="alert" className="stale-banner">
+      <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">
+          {title}.{" "}
+          {time
+            ? `На экране данные на ${formatClock(time, timeZone)} ${formatZone(time, timeZone)}.`
+            : "На экране последние полученные данные."}
+        </p>
+        <p className="text-muted-foreground text-sm">{hint}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">{actions}</div>
+    </div>
+  );
 }
 
 export function MobileColumnLabel({ children }: { children: ReactNode }) {
   return (
-    <span
-      aria-hidden="true"
-      className="text-muted-foreground mb-1 block text-xs font-medium lg:hidden"
-    >
+    <span aria-hidden="true" className="column-label">
       {children}
     </span>
   );
