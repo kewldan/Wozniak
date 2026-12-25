@@ -1,16 +1,16 @@
 /* Colours and font of the panel. */
 :root {
   --sl-font: "Manrope Variable", Arial, sans-serif;
-  --sl-color-accent-low: #12332f;
-  --sl-color-accent: #1f7a6d;
-  --sl-color-accent-high: #a5e8da;
+  --sl-color-accent-low: #1a2347;
+  --sl-color-accent: #4a67f0;
+  --sl-color-accent-high: #c3cfff;
   --sl-content-width: 50rem;
 }
 
 :root[data-theme="light"] {
-  --sl-color-accent-low: #d3ede7;
-  --sl-color-accent: #0c6156;
-  --sl-color-accent-high: #0a4039;
+  --sl-color-accent-low: #dfe5ff;
+  --sl-color-accent: #2143de;
+  --sl-color-accent-high: #14266f;
 }
 
 .shot {

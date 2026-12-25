@@ -5,9 +5,9 @@ import { errorDigest } from "@/lib/page-error";
 
 // This page replaces the root layout, so it brings its own styles and theme.
 const styles = `
-  .fatal { color-scheme: light; --bg: #f5f8f7; --fg: #15272b; --muted: #4d6362; --link: #00635a; --on-link: #fafafa; }
-  @media (prefers-color-scheme: dark) { .fatal:not([data-theme="light"]) { color-scheme: dark; --bg: #0c1719; --fg: #f5f8f7; --muted: #b7b7bd; --link: #6cd8c1; --on-link: #0c1719; } }
-  .fatal[data-theme="dark"] { color-scheme: dark; --bg: #0c1719; --fg: #f5f8f7; --muted: #b7b7bd; --link: #6cd8c1; --on-link: #0c1719; }
+  .fatal { color-scheme: light; --bg: #f9fafd; --fg: #0b1b33; --muted: #4a5a73; --link: #2143de; --on-link: #fafafa; }
+  @media (prefers-color-scheme: dark) { .fatal:not([data-theme="light"]) { color-scheme: dark; --bg: #0d1322; --fg: #f5f7fb; --muted: #b7b7bd; --link: #93aaff; --on-link: #0d1322; } }
+  .fatal[data-theme="dark"] { color-scheme: dark; --bg: #0d1322; --fg: #f5f7fb; --muted: #b7b7bd; --link: #93aaff; --on-link: #0d1322; }
   .fatal body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 16px/1.5 "Manrope Variable", Arial, sans-serif; }
   .fatal main { box-sizing: border-box; width: 100%; max-width: 560px; padding: 32px 16px; }
   .fatal h1 { margin: 0 0 12px; font-size: 28px; line-height: 1.25; }

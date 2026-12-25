@@ -46,7 +46,7 @@ type Point = {
 };
 
 const outcomes: Record<Outcome, { label: string; color: string }> = {
-  succeeded: { label: "Успешно", color: "var(--primary)" },
+  succeeded: { label: "Успешно", color: "var(--success)" },
   late: { label: "Успешно с опозданием", color: "var(--warning)" },
   failed: { label: "Ошибка", color: "var(--failure)" },
 };
