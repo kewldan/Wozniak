@@ -9,6 +9,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useRef } from "react";
 import {
   hostNames,
   type Job,
@@ -36,8 +37,9 @@ export function FilterSelect<Value extends string>({
   options: Option<Value>[];
   onChange: (value: Value) => void;
 }) {
+  const box = useRef<HTMLDivElement>(null);
   return (
-    <div className="filter-select">
+    <div ref={box} className="filter-select">
       <Select.Root
         items={options}
         value={value}
@@ -48,18 +50,27 @@ export function FilterSelect<Value extends string>({
       >
         <Select.Label>{label}</Select.Label>
         <Select.Trigger>
-          <Select.Value className="truncate" />
+          {/* Hidden labels keep the width of the longest option. */}
+          <span className="filter-value">
+            <Select.Value />
+            {options.map((option) => (
+              <span key={option.value} aria-hidden="true">
+                {option.label}
+              </span>
+            ))}
+          </span>
           <Select.Icon>
             <ChevronsUpDown aria-hidden className="size-4" />
           </Select.Icon>
         </Select.Trigger>
         <Select.Portal>
           <Select.Positioner
+            anchor={box}
             alignItemWithTrigger={false}
             sideOffset={4}
             className="z-50"
           >
-            <Select.Popup className="bg-popover text-popover-foreground border-border max-h-(--available-height) max-w-[calc(100vw-1rem)] min-w-(--anchor-width) overflow-y-auto rounded-lg border p-1 shadow-lg">
+            <Select.Popup className="bg-popover text-popover-foreground border-border max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border p-1 shadow-lg">
               <Select.List>
                 {options.map((option) => (
                   <Select.Item

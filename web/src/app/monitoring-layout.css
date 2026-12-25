@@ -762,6 +762,20 @@
     text-align: left;
     outline: none;
   }
+  .filter-value {
+    display: grid;
+    min-width: 0;
+  }
+  .filter-value > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .filter-value > [aria-hidden] {
+    visibility: hidden;
+  }
   .filter-sort {
     display: flex;
     gap: 6px;
