@@ -1,10 +1,13 @@
-# Configuration
+---
+title: Configuration
+description: Every setting of the server, jobs, machines, jobrun and the agent.
+---
 
 Secrets stay out of Git: `.env` and `config/jobs.yaml` are ignored, and
 `/etc/wozniak/jobrun.env` lives outside the repository. Examples:
-[`.env.example`](../.env.example),
-[`config/jobs.example.yaml`](../config/jobs.example.yaml),
-[`config/jobrun.env.example`](../config/jobrun.env.example).
+[`.env.example`](https://github.com/kewldan/Wozniak/blob/main/.env.example),
+[`config/jobs.example.yaml`](https://github.com/kewldan/Wozniak/blob/main/config/jobs.example.yaml),
+[`config/jobrun.env.example`](https://github.com/kewldan/Wozniak/blob/main/config/jobrun.env.example).
 
 ## Server
 
@@ -55,7 +58,7 @@ jobs:
 
 `defaults` is optional and sets `start_grace` and `finish_grace` for every
 job that does not set its own value. A job value always wins, `0s` included.
-Rules for deadlines: [state model](state-model.md).
+Rules for deadlines: [state model](/Wozniak/dev/state-model/).
 
 Durations are Go durations in whole seconds (`30s`, `5m`, `24h`). Unknown
 fields (in a job or in `defaults`), negative margins, duplicate IDs and an
@@ -125,7 +128,7 @@ runs; neither runs anything on it.
 ## jobrun
 
 `/etc/wozniak/jobrun.env` (root, `0600`), loaded by
-[`jobrun@.service`](../deploy/systemd/jobrun@.service). `deploy/install.sh`
+[`jobrun@.service`](https://github.com/kewldan/Wozniak/blob/main/deploy/systemd/jobrun@.service). `deploy/install.sh`
 writes it. A rerun changes only the variables that are given a value and keeps
 all other lines and comments. Pass tokens in a file, because sudo logs the
 variables on its command line:
@@ -173,11 +176,19 @@ interval. The systemd unit holds the `flock` lock until jobrun exits, so an
 overlapping scheduled run is skipped.
 
 The command gets the same environment without `WOZNIAK_TOKEN` and
-`WOZNIAK_AGENT_TOKEN`. Jobrun passes SIGINT, SIGTERM, SIGHUP and SIGQUIT to the
-command, waits for it, and reports `128 + signal` as usual. A signal that comes
-while the start event is being sent stops jobrun before the command runs; it
-still reports a finish. A signal during the finish delivery limits the rest of
-it to 5 s.
+`WOZNIAK_AGENT_TOKEN`. Jobrun passes SIGINT, SIGTERM, SIGHUP and SIGQUIT to it.
+What a signal does depends on the moment:
+
+| Signal arrives | Command | Exit code | Finish event |
+|----------------|---------|-----------|--------------|
+| while the start is being sent | not started | `128 + signal` | sent within 5 s, with a note |
+| while the command runs | gets the signal | as the command ends | sent as usual |
+| while the finish is being sent | already done | the command's own | tried once more at once, up to 5 s |
+
+Ctrl+C and Ctrl+\ in a terminal reach the command directly, so jobrun does not
+repeat them. To stop such a foreground job from another terminal, send SIGTERM
+to jobrun rather than SIGINT. A signal ignored at the start, as under `nohup`,
+stays ignored.
 
 Use `jobrun <job-id> -- <command> [args...]`. The job ID follows the same
 format as the jobs configuration above. `jobrun -h` and `jobrun --help` show
@@ -207,9 +218,9 @@ platforms omit `resources`. No sampling failure changes the exit code.
 ## Agent
 
 `jobrun agent` runs as
-[`wozniak-agent.service`](../deploy/systemd/wozniak-agent.service): a small
+[`wozniak-agent.service`](https://github.com/kewldan/Wozniak/blob/main/deploy/systemd/wozniak-agent.service): a small
 HTTP server with two read endpoints, `GET /healthz` and `GET /metrics`
-([`api/agent.yaml`](../api/agent.yaml)). The first answers the hostname, jobrun
+([`api/agent.yaml`](https://github.com/kewldan/Wozniak/blob/main/api/agent.yaml)). The first answers the hostname, jobrun
 version and start time, the second the [machine resource
 metrics](#machine-resource-metrics). Every request needs the agent token. The agent
 accepts no commands and runs as a throwaway system user without
@@ -218,8 +229,8 @@ server.
 
 ## Demo jobs
 
-[`examples/jobs`](../examples/jobs) holds one command per demo job in
-[`config/jobs.example.yaml`](../config/jobs.example.yaml). Each file is named
+[`examples/jobs`](https://github.com/kewldan/Wozniak/blob/main/examples/jobs) holds one command per demo job in
+[`config/jobs.example.yaml`](https://github.com/kewldan/Wozniak/blob/main/config/jobs.example.yaml). Each file is named
 after its job ID, so `jobrun@.service` finds it in `/usr/local/lib/wozniak/jobs`.
 
 | Job | Command | Expected result |

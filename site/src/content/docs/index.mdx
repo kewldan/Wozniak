@@ -1,0 +1,81 @@
+---
+title: Wozniak
+description: Мониторинг запусков по расписанию. Показывает, вовремя ли идут бэкапы, выгрузки и отчёты и чем они закончились.
+template: splash
+hero:
+  tagline: Показывает, вовремя ли идут бэкапы, выгрузки и отчёты и чем они закончились.
+  actions:
+    - text: Быстрый старт
+      link: /Wozniak/guide/quick-start/
+      icon: right-arrow
+    - text: Как читать панель
+      link: /Wozniak/guide/panel/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+import Shot from "../../components/Shot.astro";
+
+<Shot
+  name="journal"
+  alt="Журнал задач: проблемные задачи стоят первыми, справа подробности выбранной"
+/>
+
+## Как это работает
+
+Планировщик, как и раньше, сам запускает команды. Перед командой стоит
+небольшая обёртка `jobrun`: она сообщает серверу о начале и конце запуска и
+возвращает код самой команды. Сервер хранит историю и замечает, что запуск
+упал, не завершился или вовсе не начался.
+
+```mermaid
+flowchart LR
+  timer["systemd или cron"] --> jobrun
+  subgraph vm["Ваша машина"]
+    timer
+    jobrun --> command["Ваша команда"]
+  end
+  jobrun -- "начало и конец" --> server["Сервер Wozniak"]
+  server --> panel["Панель"]
+  server --> telegram["Telegram"]
+```
+
+<CardGrid>
+  <Card title="Ошибки" icon="error">
+    Команда вернула не ноль: видно код, время, машину и длительность.
+  </Card>
+  <Card title="Зависания" icon="warning">
+    Запуск начался, но не подтвердил завершение в срок.
+  </Card>
+  <Card title="Пропуски" icon="close">
+    Запуск не начался, когда должен был: таймер выключен или машина не работает.
+  </Card>
+  <Card title="Ничего не ломает" icon="approve-check">
+    Если сервер недоступен, команда всё равно выполнится и вернёт свой код.
+  </Card>
+</CardGrid>
+
+## Куда дальше
+
+<CardGrid>
+  <LinkCard
+    title="Подключить свою задачу"
+    description="systemd, cron или запуск вручную"
+    href="/Wozniak/guide/add-job/"
+  />
+  <LinkCard
+    title="Что делать, если…"
+    description="Причины и проверки для каждого состояния"
+    href="/Wozniak/guide/states/"
+  />
+  <LinkCard
+    title="Включить уведомления"
+    description="Сообщения о проблемах в Telegram"
+    href="/Wozniak/guide/telegram/"
+  />
+  <LinkCard
+    title="For developers"
+    description="Architecture, state model, API and database"
+    href="/Wozniak/dev/architecture/"
+  />
+</CardGrid>

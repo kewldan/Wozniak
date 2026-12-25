@@ -1,4 +1,7 @@
-# Test stand
+---
+title: Test stand
+description: Deploying the full stack behind Traefik, updates, jobs on the host and token rotation.
+---
 
 The shared test stand runs the full stack (TimescaleDB, server, web panel,
 nginx) on a Linux host with Docker:
@@ -8,7 +11,7 @@ nginx) on a Linux host with Docker:
 - Host: `m3105`, checkout in `/root/wozniak`
 
 The host already runs Traefik on ports 80 and 443, so the stack publishes no
-ports. [`deploy/traefik/compose.yaml`](../deploy/traefik/compose.yaml) attaches
+ports. [`deploy/traefik/compose.yaml`](https://github.com/kewldan/Wozniak/blob/main/deploy/traefik/compose.yaml) attaches
 nginx to the Traefik network and adds the router labels; Traefik issues the
 Let's Encrypt certificate.
 
@@ -18,7 +21,7 @@ On a host without Traefik skip the override: nginx then listens on
 ## Requirements
 
 - Linux with Docker Engine and the Compose plugin: see
-  [Linux (Ubuntu 24.04): Docker Engine](../CONTRIBUTING.md#linux-ubuntu-2404-docker-engine).
+  [Linux (Ubuntu 24.04): Docker Engine](https://github.com/kewldan/Wozniak/blob/main/CONTRIBUTING.md#linux-ubuntu-2404-docker-engine).
 - Clock synchronized: `timedatectl` shows `System clock synchronized: yes`.
   All deadlines are computed from server time.
 - Docker starts on boot: `systemctl is-enabled docker` shows `enabled`.
@@ -119,22 +122,22 @@ reaches the host as `host.docker.internal`. Uncomment the `hosts` section in
 `config/jobs.yaml`, set the name to this machine's `hostname` and restart the
 server.
 
-[`deploy/install.sh`](../deploy/install.sh) is safe to rerun; it never
+[`deploy/install.sh`](https://github.com/kewldan/Wozniak/blob/main/deploy/install.sh) is safe to rerun; it never
 disables timers enabled before. It:
 
 1. Builds `jobrun` (with Go, or in a `golang` container) and installs it as
    `/usr/local/bin/jobrun`. `JOBRUN_BIN=path` installs a prebuilt binary.
-2. Copies [`examples/jobs`](../examples/jobs) to `/usr/local/lib/wozniak/jobs`.
+2. Copies [`examples/jobs`](https://github.com/kewldan/Wozniak/blob/main/examples/jobs) to `/usr/local/lib/wozniak/jobs`.
 3. Updates `/etc/wozniak/jobrun.env` (root, `0600`, replaced atomically).
    Only the settings passed in the environment or in `--env-file` change;
    other lines and comments stay. An empty value counts as not passed: to
    remove a setting, edit the file. Without any settings it keeps the existing
    file, or creates one from the example for you to edit.
-4. Installs [`jobrun@.service`](../deploy/systemd/jobrun@.service) and
-   [`jobrun@.timer`](../deploy/systemd/jobrun@.timer) and enables
+4. Installs [`jobrun@.service`](https://github.com/kewldan/Wozniak/blob/main/deploy/systemd/jobrun@.service) and
+   [`jobrun@.timer`](https://github.com/kewldan/Wozniak/blob/main/deploy/systemd/jobrun@.timer) and enables
    `jobrun@<id>.timer` for every demo job. Pass job IDs to enable only those:
    `deploy/install.sh demo-success`.
-5. Installs [`wozniak-agent.service`](../deploy/systemd/wozniak-agent.service)
+5. Installs [`wozniak-agent.service`](https://github.com/kewldan/Wozniak/blob/main/deploy/systemd/wozniak-agent.service)
    and, when `/etc/wozniak/jobrun.env` has `WOZNIAK_AGENT_TOKEN`, enables and
    restarts it; without the token it stops and disables the agent. `jobrun` is built with `git describe` as its version, shown
    in the panel.

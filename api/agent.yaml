@@ -82,7 +82,7 @@ components:
       type: http
       scheme: bearer
       description: |
-        Agent token (`WOZNIAK_AGENT_TOKEN`, see docs/configuration.md), the
+        Agent token (`WOZNIAK_AGENT_TOKEN`, see site/src/content/docs/dev/configuration.md), the
         same value on the server and on every machine.
 
   schemas:

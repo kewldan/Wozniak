@@ -1,7 +1,10 @@
-# State model
+---
+title: State model
+description: How the server turns events and deadlines into run statuses and job states.
+---
 
 How the server turns events and deadlines into run statuses and job states.
-Names match `RunStatus` and `JobState` in [`api/openapi.yaml`](../api/openapi.yaml).
+Names match `RunStatus` and `JobState` in [`api/openapi.yaml`](https://github.com/kewldan/Wozniak/blob/main/api/openapi.yaml).
 
 ## Clocks
 
