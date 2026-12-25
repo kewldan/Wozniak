@@ -1,0 +1,50 @@
+---
+import type { ImageMetadata } from "astro";
+import { Image } from "astro:assets";
+
+interface Props {
+  /** File name in src/assets/screens without the theme suffix. */
+  name: string;
+  alt: string;
+  caption?: string;
+  /** Numbered marks, as percentages of the width and the height. */
+  marks?: [x: number, y: number][];
+  /** Largest width in pixels, for narrow pictures. */
+  width?: number;
+}
+
+const { name, alt, caption, marks = [], width } = Astro.props;
+const files = import.meta.glob<{ default: ImageMetadata }>(
+  "../assets/screens/*.png",
+  { eager: true },
+);
+
+function screen(theme: string) {
+  const file = files[`../assets/screens/${name}-${theme}.png`];
+  if (!file) throw new Error(`No screenshot ${name}-${theme}.png, run "bun run screenshots"`);
+  return file.default;
+}
+
+const themes = [
+  { image: screen("light"), hide: "dark:sl-hidden" },
+  { image: screen("dark"), hide: "light:sl-hidden" },
+];
+---
+
+<figure class="shot not-content" style={width ? `max-width: ${width}px` : undefined}>
+  <div class="shot-frame">
+    {
+      themes.map(({ image, hide }) => (
+        <Image src={image} alt={alt} class={hide} quality={85} />
+      ))
+    }
+    {
+      marks.map(([x, y], index) => (
+        <span class="shot-mark" style={`left: ${x}%; top: ${y}%`} aria-hidden="true">
+          {index + 1}
+        </span>
+      ))
+    }
+  </div>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>

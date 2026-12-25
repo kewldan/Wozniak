@@ -6,15 +6,20 @@ After=network-online.target docker.service
 [Service]
 Type=simple
 EnvironmentFile=/etc/wozniak/jobrun.env
+# The agent has no use for the sender token.
+UnsetEnvironment=WOZNIAK_TOKEN
 ExecStart=/usr/local/bin/jobrun agent
 Restart=always
 RestartSec=2s
+# Exit code 2 is a configuration error: a restart cannot fix it.
+RestartPreventExitStatus=2
 DynamicUser=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 ProtectSystem=strict
-ProtectHome=yes
+# "yes" would hide /home behind a tmpfs and report the size of that instead.
+ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

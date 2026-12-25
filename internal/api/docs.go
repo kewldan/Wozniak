@@ -34,7 +34,8 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	page, err := docsContent.ReadFile("docs/index.html")
 	if err != nil {
-		internalError(w, "read docs page", err)
+		log.Printf("read docs page: %v", err)
+		writeProblem(w, internalProblem())
 		return
 	}
 

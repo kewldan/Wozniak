@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -26,6 +27,7 @@ const (
 	defaultListenAddr = ":8080"
 	defaultJobsFile   = "/etc/wozniak/jobs.yaml"
 	minTokenLength    = 32
+	placeholderPrefix = "change-me"
 	defaultAgentPoll  = 15 * time.Second
 	minAgentPoll      = time.Second
 	maxAgentPoll      = 10 * time.Minute
@@ -53,14 +55,10 @@ func LoadConfig() (Config, error) {
 	}
 
 	token := os.Getenv(envToken)
-	switch {
-	case token == "":
+	if token == "" {
 		problems = append(problems, fmt.Errorf("%s is required", envToken))
-	case len(token) < minTokenLength:
-		problems = append(problems, fmt.Errorf(
-			"%s must be at least %d characters, got %d",
-			envToken, minTokenLength, len(token),
-		))
+	} else if err := checkToken(envToken, token); err != nil {
+		problems = append(problems, err)
 	}
 
 	listenAddr, err := loadListenAddr()
@@ -69,11 +67,10 @@ func LoadConfig() (Config, error) {
 	}
 
 	agentToken := os.Getenv(envAgentToken)
-	if agentToken != "" && len(agentToken) < minTokenLength {
-		problems = append(problems, fmt.Errorf(
-			"%s must be at least %d characters, got %d",
-			envAgentToken, minTokenLength, len(agentToken),
-		))
+	if agentToken != "" {
+		if err := checkToken(envAgentToken, agentToken); err != nil {
+			problems = append(problems, err)
+		}
 	}
 
 	agentPoll, err := loadAgentPoll()
@@ -109,6 +106,21 @@ func LoadConfig() (Config, error) {
 		TelegramToken: telegramToken,
 		TelegramChat:  telegramChat,
 	}, nil
+}
+
+// checkToken never puts the value into the error. Whitespace is rejected
+// because HTTP drops it around a header value, so such a token never matches.
+func checkToken(name, token string) error {
+	if strings.ContainsFunc(token, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return fmt.Errorf("%s must not contain spaces or control characters", name)
+	}
+	if strings.HasPrefix(strings.ToLower(token), placeholderPrefix) {
+		return fmt.Errorf("%s still has the example value, generate one with: openssl rand -hex 32", name)
+	}
+	if len(token) < minTokenLength {
+		return fmt.Errorf("%s must be at least %d characters, got %d", name, minTokenLength, len(token))
+	}
+	return nil
 }
 
 func loadAgentPoll() (time.Duration, error) {

@@ -43,6 +43,29 @@ func TestParseProc(t *testing.T) {
 	}
 }
 
+func TestPeakRSS(t *testing.T) {
+	data, err := os.ReadFile("testdata/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peak, ok := statusBytes(string(data), "VmHWM:"); !ok || peak != 2456*1024 {
+		t.Fatalf("VmHWM = %d, %v", peak, ok)
+	}
+	for _, tc := range []struct {
+		name                           string
+		sampled, maxrss, ownPeak, want int64
+	}{
+		{"maxrss only shows jobrun", 3, 12, 12, 3},
+		{"command used more than jobrun", 3, 40, 12, 40},
+		{"no samples", 0, 12, 12, 12},
+		{"own peak unknown", 3, 12, 0, 12},
+	} {
+		if got := peakRSS(tc.sampled, tc.maxrss, tc.ownPeak); got != tc.want {
+			t.Errorf("%s: peak = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestSampling(t *testing.T) {
 	s := newSampler(os.Getpid(), time.Now().Add(-time.Second))
 	defer s.close()
@@ -80,7 +103,7 @@ func TestShortCommandReportsResources(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := runConfig{invocation: invocation{jobID: "backup", command: []string{"sh", "-c", "exit 7"}}, serverURL: srv.URL, token: "test"}
-	code := runMonitored(cfg, nil, io.Discard, io.Discard, defaultEventDelivery())
+	code := runMonitored(nil, cfg, nil, io.Discard, io.Discard, defaultEventDelivery())
 	if code != 7 || len(events) != 2 {
 		t.Fatalf("code=%d events=%d", code, len(events))
 	}

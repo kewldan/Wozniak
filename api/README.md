@@ -10,7 +10,8 @@ unchanged, so the same paths work through the Compose stack
 
 Except for the documentation endpoints: `/api/docs` serves an offline
 Swagger UI and `/api/openapi.yaml` the raw contract, both from this
-directory.
+directory. `/api/healthz` is the old address of `/api/v1/health`, kept for
+existing monitors.
 
 | Method | Path | Who calls it | Purpose |
 |--------|------|--------------|---------|
@@ -134,6 +135,7 @@ Content-Type: application/problem+json
   "title": "Validation failed",
   "status": 400,
   "code": "validation_failed",
+  "detail": "exit_code: required for finish events",
   "errors": [{"field": "exit_code", "message": "required for finish events"}]
 }
 ```
@@ -154,8 +156,9 @@ On Linux jobrun may add `resources` to the `finish` event:
 }
 ```
 
-At most 200 samples; `offset_ms` increases, `cpu_time_ms` is cumulative.
-Otherwise the event is rejected with `400`.
+At most 200 samples; `offset_ms` increases and does not exceed `duration_ms`
+by more than `sample_interval_ms`, `cpu_time_ms` is cumulative. Otherwise the
+event is rejected with `400`.
 
 ## Delivery rules for jobrun
 
@@ -181,7 +184,10 @@ Otherwise the event is rejected with `400`.
 | 415 | `unsupported_media_type` | no | Not `application/json` |
 | 422 | `unknown_job` | no | Job is not configured on the server |
 | 500 | `internal` | yes | Server error |
-| 503 | `unavailable` | yes | Database unreachable |
+| 503 | `unavailable` | yes | Database unreachable or no answer within 4 s |
+
+The server logs rejected events with their code, job ID and client address, at
+most 10 lines a minute per code. It never logs the token or the body.
 
 ## Read API for the panel
 
@@ -191,6 +197,10 @@ Otherwise the event is rejected with `400`.
 - `GET /api/v1/jobs/{job_id}/runs?limit=20&cursor=…` pages through history.
   Pass `next_cursor` from the previous page; it is `null` on the last one.
   `limit` is 1–100, default 20.
+- The same endpoint filters by `status=running|succeeded|failed|finish_overdue`
+  and `late=true|false`, and sorts with `order=newest|oldest`. Send the same
+  filters and order with the cursor; another order gives `400 invalid_cursor`.
+  `median_duration_ms` covers the last 90 days of the job and ignores filters.
 - `GET /api/v1/runs/{run_id}` adds both events with wrapper and server times,
   hostname and message.
 - `duration_ms` of a run is shown only when both events were received. The
@@ -211,17 +221,17 @@ Samples are kept for 30 days, hourly aggregates for 180 days.
 
 | `JobState` | Meaning |
 |------------|---------|
-| `pending` | Monitoring started, no runs yet, first start not due |
+| `pending` | No runs since monitoring started, or only an unfinished run from before the job was removed and came back; the next start is not due |
 | `running` | Latest run started, finish not due yet |
 | `succeeded` | Latest run finished with exit code 0 |
 | `failed` | Latest run finished with a non-zero exit code |
 | `finish_overdue` | No finish confirmation in time |
-| `start_overdue` | No expected start |
+| `start_overdue` | No expected start, and no run within its limit |
 
 `RunStatus` is `running`, `succeeded`, `failed` or `finish_overdue`. A run
 whose finish came after `finish_due_at` keeps its real result and gets
-`"late": true`. The rules that derive these values are in the state model
-(issue #10).
+`"late": true`. The rules that derive these values are in the
+[state model](../site/src/content/docs/dev/state-model.md).
 
 ## Generated code
 
@@ -235,23 +245,19 @@ file by hand.
 
 - **Models:** request and response structs. Nullable fields are pointers
   (`DurationMs *int64`), so `nil` is sent as JSON `null`.
-- **Server:** implement `StrictServerInterface`, one typed method per
-  operation, and mount it on a standard `http.ServeMux`:
-
-  ```go
-  strict := apigen.NewStrictHandler(srv, nil)
-  handler := apigen.HandlerFromMux(strict, http.NewServeMux())
-  ```
-
-  The compiler then reports any operation the server does not implement.
+- **Server:** the handlers in `internal/api` are written by hand on
+  `http.ServeMux` and use only the generated models. `contract_test.go` there
+  compares the routes with `openapi.yaml` and validates the answers of every
+  operation against its schemas. After adding an operation, extend
+  `contractRoutes` in `server.go` and that test.
 - **Client:** `apigen.NewClientWithResponses(baseURL, …)` for jobrun and
-  tests. jobrun can also take just the `StartEvent` and `FinishEvent` structs
-  and send them with its own HTTP client.
+  tests. jobrun takes just the `StartEvent` and `FinishEvent` structs and
+  sends them with its own HTTP client.
 - **Events:** `apigen.Event` holds either event; use `Discriminator()`, then
   `AsStartEvent()` or `AsFinishEvent()`.
 
 The generated code does not check `required`, `pattern`, `maxLength` or
-value ranges. The server validates event fields itself (issue #22).
+value ranges. The server validates event fields itself.
 
 ### TypeScript
 

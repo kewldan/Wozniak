@@ -1,6 +1,6 @@
 -- +goose NO TRANSACTION
 -- +goose Up
-CREATE MATERIALIZED VIEW run_samples_hourly
+CREATE MATERIALIZED VIEW IF NOT EXISTS run_samples_hourly
 WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS
 SELECT
   time_bucket(INTERVAL '1 hour', at) AS bucket,
@@ -12,7 +12,7 @@ FROM run_samples
 GROUP BY bucket, job_id
 WITH NO DATA;
 
-CREATE MATERIALIZED VIEW run_samples_daily
+CREATE MATERIALIZED VIEW IF NOT EXISTS run_samples_daily
 WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS
 SELECT
   time_bucket(INTERVAL '1 day', bucket) AS bucket,
@@ -27,17 +27,19 @@ WITH NO DATA;
 SELECT add_continuous_aggregate_policy('run_samples_hourly',
   start_offset => INTERVAL '7 days',
   end_offset => INTERVAL '1 hour',
-  schedule_interval => INTERVAL '30 minutes');
+  schedule_interval => INTERVAL '30 minutes',
+  if_not_exists => true);
 
 SELECT add_continuous_aggregate_policy('run_samples_daily',
   start_offset => INTERVAL '60 days',
   end_offset => INTERVAL '1 day',
-  schedule_interval => INTERVAL '1 hour');
+  schedule_interval => INTERVAL '1 hour',
+  if_not_exists => true);
 
-SELECT add_retention_policy('run_samples', drop_after => INTERVAL '30 days');
-SELECT add_retention_policy('run_samples_hourly', drop_after => INTERVAL '180 days');
+SELECT add_retention_policy('run_samples', drop_after => INTERVAL '30 days', if_not_exists => true);
+SELECT add_retention_policy('run_samples_hourly', drop_after => INTERVAL '180 days', if_not_exists => true);
 
 -- +goose Down
-DROP MATERIALIZED VIEW run_samples_daily;
-DROP MATERIALIZED VIEW run_samples_hourly;
+DROP MATERIALIZED VIEW IF EXISTS run_samples_daily;
+DROP MATERIALIZED VIEW IF EXISTS run_samples_hourly;
 SELECT remove_retention_policy('run_samples', if_exists => true);

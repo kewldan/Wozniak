@@ -49,6 +49,9 @@ func loadAgentConfig(getenv func(string) string) (agentConfig, error) {
 	if len(strings.TrimSpace(cfg.token)) < minAgentTokenLength {
 		return agentConfig{}, fmt.Errorf("WOZNIAK_AGENT_TOKEN must be at least %d characters", minAgentTokenLength)
 	}
+	if strings.HasPrefix(cfg.token, "change-me") {
+		return agentConfig{}, errors.New("WOZNIAK_AGENT_TOKEN still has the example value")
+	}
 	disks, err := agentDisks(getenv("WOZNIAK_AGENT_DISKS"))
 	if err != nil {
 		return agentConfig{}, err
@@ -64,6 +67,7 @@ type agent struct {
 	startedAt time.Time
 	now       func() time.Time
 	disks     []string
+	disk      diskLog
 }
 
 func newAgent(token string) *agent {
@@ -116,6 +120,7 @@ func runAgent(getenv func(string) string, stderr io.Writer) int {
 	defer stop()
 	a := newAgent(cfg.token)
 	a.disks = cfg.disks
+	a.disk.out = stderr
 	if err := serveAgent(ctx, listener, a, stderr); err != nil {
 		_, _ = fmt.Fprintf(stderr, "jobrun agent: %v\n", err)
 		return 1

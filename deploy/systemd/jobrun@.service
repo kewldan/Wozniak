@@ -7,5 +7,12 @@ After=network-online.target
 Type=oneshot
 EnvironmentFile=-/etc/wozniak/jobrun.env
 SyslogIdentifier=wozniak-%i
-ExecStart=/usr/bin/flock --nonblock /run/lock/wozniak-%i.lock \
+# The lock lives in a directory only the job's user can write to.
+RuntimeDirectory=wozniak/%i
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+# --no-fork makes jobrun the main process, so a stop waits for its finish event.
+ExecStart=/usr/bin/flock --nonblock --no-fork /run/wozniak/%i/lock \
   /usr/local/bin/jobrun %i -- /usr/local/lib/wozniak/jobs/%i
+# Time for the command to stop plus WOZNIAK_FINISH_BUDGET (1m by default).
+TimeoutStopSec=2min

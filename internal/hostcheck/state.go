@@ -26,12 +26,19 @@ type Status struct {
 	Since        time.Time
 	Failures     int
 	FailingSince time.Time
+	// The current run of failures of one kind.
+	Kind         apigen.HostState
+	KindFailures int
+	KindSince    time.Time
 }
 
 func failed(state apigen.HostState) bool {
 	return state == apigen.AgentDown || state == apigen.Unreachable
 }
 
+// Next applies one poll. A machine goes down after FailuresToChange failures
+// in a row of any kind and takes the latest kind; once down, it changes the
+// kind only after as many failures of the other kind in a row.
 func Next(prev Status, result Result, at time.Time) Status {
 	if result.OK() {
 		if prev.State == apigen.Online {
@@ -45,15 +52,22 @@ func Next(prev Status, result Result, at time.Time) Status {
 	if prev.Failures == 0 {
 		next.FailingSince = at
 	}
-	if next.Failures < FailuresToChange || prev.State == result.State {
+	if prev.Kind != result.State {
+		next.Kind, next.KindFailures, next.KindSince = result.State, 0, at
+	}
+	next.KindFailures++
+
+	if prev.State == result.State {
 		return next
 	}
-
-	next.State = result.State
 	if failed(prev.State) {
-		next.Since = at
-	} else {
-		next.Since = next.FailingSince
+		if next.KindFailures >= FailuresToChange {
+			next.State, next.Since = result.State, next.KindSince
+		}
+		return next
+	}
+	if next.Failures >= FailuresToChange {
+		next.State, next.Since = result.State, next.FailingSince
 	}
 	return next
 }

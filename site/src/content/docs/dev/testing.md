@@ -1,4 +1,7 @@
-# Testing
+---
+title: Testing
+description: Unit and database tests, the end-to-end scenario and manual checks.
+---
 
 ## Unit and database tests
 
@@ -9,13 +12,24 @@ go test ./...
 Tests that need PostgreSQL with TimescaleDB run only when
 `WOZNIAK_TEST_DATABASE_URL` is set; without it they are skipped.
 
+Signal tests start the test binary as `jobrun` in a process of its own. The
+Ctrl+C test also needs `python3` for a pseudo-terminal and is skipped without it.
+
+`make shell-test` checks how `deploy/install.sh` updates `jobrun.env`, in a
+temporary directory and without root. `make shell-lint` runs shellcheck.
+
+CI also builds `jobrun` for every supported platform, checks that generated
+code is up to date, starts the stack by the quick start, installs the systemd
+units on the runner and runs the scenario below.
+
 ## End-to-end scenario
 
-[`scripts/e2e.sh`](../scripts/e2e.sh) (`make e2e`) checks every job state
+[`scripts/e2e.sh`](https://github.com/kewldan/Wozniak/blob/main/scripts/e2e.sh) (`make e2e`) checks every job state
 against a live stack. It starts its own Compose project `wozniak-e2e` (`db`
 and `server` on `127.0.0.1:18090`) with its own volume, token and short
 deadlines, so it does not touch the main stack. The project, its volume and
-image are removed at the end; `E2E_KEEP=1` keeps them for a look.
+image are removed at the end; `E2E_KEEP=1` keeps them and their settings for a
+look and prints how to remove them. The next run starts clean in any case.
 
 Requirements: Docker with Compose, `curl`, `python3`, `openssl`, and Go or
 Docker to build `jobrun` (`JOBRUN_BIN=path` uses a prebuilt one).
@@ -40,11 +54,11 @@ that never answers). The server polls them every second.
 | 3 | `e2e-slow` sleeps 6 s | while running: `finish_overdue`, `late: true`, no `finished_at`; after: `succeeded`, `late: true` |
 | 4 | `e2e-graced` sleeps 3.5 s | API shows `finish_grace_seconds: 3` and `start_grace_seconds: 5` from `defaults`; past `max_duration` still `running`, `late: false`; after: `succeeded`, `late: false` |
 | 5 | `e2e-timer` runs once, then never again (a stopped timer) | after 12 s: `start_overdue`, `state_since` equals `next_start_due_at` |
-| 6 | server stopped while `e2e-offline` runs `sleep 4; exit 7` | jobrun exits `7` and prints `cannot report finish`; run keeps no finish and turns `finish_overdue` |
+| 6 | server stopped while `e2e-offline` runs `sleep 4; exit 7` | jobrun exits `7` after its finish budget (5 s here) and prints `cannot report finish`; run keeps no finish and turns `finish_overdue` |
 | 7 | agent started, request without token, agent stopped, agent started again | `e2e-agent` `online` with version `dev`; `401`; `agent_down` with `connection refused`, `last_seen_at` kept, logged; `online` again. `e2e-lost` `unreachable`, `last_seen_at: null` |
 | 8 | `docker compose down` and `up` after the timer's last run | last run of every job, run count and `monitoring_since` unchanged; `e2e-lost` still `unreachable`; checker logs `e2e-timer` → `start_overdue` after the restart |
 
-Timers on the stand itself (`jobrun@<id>.timer`, [vm.md](vm.md#jobs-on-the-host))
+Timers on the stand itself (`jobrun@<id>.timer`, [vm.md](/Wozniak/dev/stand/#jobs-on-the-host))
 are checked by hand: `systemctl stop jobrun@demo-success.timer` turns the job
 `start_overdue` 6 minutes after its last start.
 
@@ -74,7 +88,7 @@ are checked by hand: `systemctl stop jobrun@demo-success.timer` turns the job
 
 Use a demo Compose stack with the example jobs, no active timers for
 `demo-failure`, and a private test chat. Other overdue jobs may also send
-alerts. Follow [Telegram setup](configuration.md#telegram-alerts) first.
+alerts. Follow [Telegram setup](/Wozniak/dev/configuration/#telegram-alerts) first.
 From the repository root, prepare the wrapper and establish a healthy
 baseline (this may itself send a recovery if the job was already failing).
 

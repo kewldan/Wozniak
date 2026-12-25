@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/kewldan/Wozniak/internal/apigen"
 	"github.com/kewldan/Wozniak/internal/store"
 )
@@ -34,7 +32,7 @@ func (f *fakeHosts) GetHost(_ context.Context, name string) (store.Host, error) 
 			return row, nil
 		}
 	}
-	return store.Host{}, pgx.ErrNoRows
+	return store.Host{}, store.ErrHostNotFound
 }
 
 func serveHosts(t *testing.T, hosts HostReader, target string) *httptest.ResponseRecorder {
@@ -96,6 +94,14 @@ func TestHostsErrors(t *testing.T) {
 	rec := serveHosts(t, reader, "/api/v1/hosts/nope")
 	if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/problem+json" {
 		t.Fatalf("missing host: status = %d, type = %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
+	// The store must not see a name that no machine can have.
+	unused := &fakeHosts{err: errors.New("must not be called")}
+	for _, target := range []string{"/api/v1/hosts/%00", "/api/v1/hosts/%ff/metrics"} {
+		if rec := serveHosts(t, unused, target); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", target, rec.Code)
+		}
 	}
 
 	rec = serveHosts(t, reader, "/api/v1/hosts")

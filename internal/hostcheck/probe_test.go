@@ -22,6 +22,58 @@ func agentServer(t *testing.T, handler http.HandlerFunc) string {
 	return strings.TrimPrefix(srv.URL, "http://")
 }
 
+// rawServer reads a request, writes answer and closes the connection.
+func rawServer(t *testing.T, answer string) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Read(make([]byte, 4096))
+			_, _ = conn.Write([]byte(answer))
+			_ = conn.Close()
+		}
+	}()
+	return listener.Addr().String()
+}
+
+func TestProbeScrapesMetrics(t *testing.T) {
+	health := `{"host":"m3105","version":"a\u0000b","started_at":"2026-12-10T09:00:00Z","agent_time":"2026-12-10T12:00:00Z"}`
+	for _, tc := range []struct {
+		name    string
+		code    int
+		body    string
+		samples int
+	}{
+		{"metrics", 200, "# TYPE wozniak_host_load1 gauge\nwozniak_host_load1 0.5\n", 1},
+		{"older agent", 404, "", 0},
+		{"broken text", 200, "{", 0},
+		{"too large", 200, strings.Repeat("#", maxMetricsBytes+1), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			address := agentServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/healthz" {
+					_, _ = w.Write([]byte(health))
+					return
+				}
+				w.WriteHeader(tc.code)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			got := NewProber(testToken, time.Second).Probe(t.Context(), address)
+			if got.State != apigen.Online || len(got.Samples) != tc.samples || got.Health.Version != "ab" {
+				t.Fatalf("Probe() = %+v, want online with %d samples", got, tc.samples)
+			}
+		})
+	}
+}
+
 func TestProbe(t *testing.T) {
 	healthy := func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/healthz" || r.Header.Get("Authorization") != "Bearer "+testToken {
@@ -56,6 +108,8 @@ func TestProbe(t *testing.T) {
 		{name: "redirect", address: agentServer(t, func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "http://example.com/", http.StatusFound)
 		}), token: testToken, state: apigen.AgentDown, err: "agent answered HTTP 302"},
+		{name: "closed without an answer", address: rawServer(t, ""), token: testToken, state: apigen.AgentDown, err: "connection closed without an answer"},
+		{name: "not HTTP", address: rawServer(t, "SSH-2.0-OpenSSH_9.9\r\n"), token: testToken, state: apigen.AgentDown, err: "agent sent an invalid answer"},
 		{name: "connection refused", address: refusedAddress, token: testToken, state: apigen.AgentDown, err: "connection refused"},
 		{name: "no answer", address: agentServer(t, func(_ http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()

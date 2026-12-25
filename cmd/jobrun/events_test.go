@@ -25,16 +25,17 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 		wantExit    int
 		wantText    string
 		wantCalls   int32
+		wantRetries bool
 	}{
-		{name: "unavailable server", unavailable: true, wantExit: 3, wantText: "after 3 attempt(s)"},
-		{name: "internal server error", status: http.StatusInternalServerError, wantExit: 3, wantText: "after 3 attempt(s): HTTP 500", wantCalls: 6},
+		{name: "unavailable server", unavailable: true, wantExit: 3, wantText: "attempt(s): post event"},
+		{name: "internal server error", status: http.StatusInternalServerError, wantExit: 3, wantText: "attempt(s): HTTP 500", wantRetries: true},
 		{name: "timeout", slow: true, wantExit: 3, wantText: "deadline exceeded"},
 		{name: "unauthorized", status: http.StatusUnauthorized, wantExit: 3, wantText: "HTTP 401", wantCalls: 2},
-		{name: "bad gateway", status: http.StatusBadGateway, wantExit: 3, wantText: "after 3 attempt(s): HTTP 502", wantCalls: 6},
-		{name: "gateway timeout", status: http.StatusGatewayTimeout, wantExit: 3, wantText: "after 3 attempt(s): HTTP 504", wantCalls: 6},
-		{name: "too many requests", status: http.StatusTooManyRequests, wantExit: 3, wantText: "after 3 attempt(s): HTTP 429", wantCalls: 6},
+		{name: "bad gateway", status: http.StatusBadGateway, wantExit: 3, wantText: "attempt(s): HTTP 502", wantRetries: true},
+		{name: "gateway timeout", status: http.StatusGatewayTimeout, wantExit: 3, wantText: "attempt(s): HTTP 504", wantRetries: true},
+		{name: "too many requests", status: http.StatusTooManyRequests, wantExit: 3, wantText: "attempt(s): HTTP 429", wantRetries: true},
 		{name: "failed command with working server", status: http.StatusCreated, wantExit: 3, wantCalls: 2},
-		{name: "successful command during outage", status: http.StatusServiceUnavailable, wantExit: 0, wantText: "after 3 attempt(s): HTTP 503", wantCalls: 6},
+		{name: "successful command during outage", status: http.StatusServiceUnavailable, wantExit: 0, wantText: "attempt(s): HTTP 503", wantRetries: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			release := make(chan struct{})
@@ -57,8 +58,10 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 			}
 
 			delivery := defaultEventDelivery()
-			delivery.attempts = 3
-			delivery.backoff = 0
+			delivery.backoff = 20 * time.Millisecond
+			delivery.maxBackoff = 20 * time.Millisecond
+			delivery.startBudget = 200 * time.Millisecond
+			delivery.finishBudget = 200 * time.Millisecond
 			if tc.slow {
 				delivery.client.Timeout = 50 * time.Millisecond
 			}
@@ -84,6 +87,9 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 				if !strings.Contains(stderr.String(), tc.wantText) {
 					t.Errorf("stderr=%q, want %q", stderr.String(), tc.wantText)
 				}
+			}
+			if tc.wantRetries && calls.Load() < 4 {
+				t.Errorf("HTTP calls = %d, want retries for both events", calls.Load())
 			}
 			if tc.wantCalls > 0 && calls.Load() != tc.wantCalls {
 				t.Errorf("HTTP calls = %d, want %d", calls.Load(), tc.wantCalls)
@@ -184,6 +190,42 @@ func TestDeliveryStopsAtBudget(t *testing.T) {
 	}
 }
 
+func TestDeliveryRetriesUntilBudget(t *testing.T) {
+	const failures = 25
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"finish"`)) && calls.Add(1) <= failures {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer server.Close()
+
+	delivery := defaultEventDelivery()
+	delivery.backoff = time.Millisecond
+	delivery.maxBackoff = time.Millisecond
+	var stderr bytes.Buffer
+	code := run([]string{"backup", "--", "true"}, eventTestEnv(server.URL), nil, io.Discard, &stderr, delivery)
+	if code != 0 || stderr.Len() != 0 || calls.Load() != failures+1 {
+		t.Fatalf("exit=%d finish calls=%d stderr=%q; want delivery on attempt %d", code, calls.Load(), stderr.String(), failures+1)
+	}
+}
+
+func TestDeliveryRejectsUnusableToken(t *testing.T) {
+	env := map[string]string{"WOZNIAK_URL": "http://127.0.0.1:1", "WOZNIAK_TOKEN": "secret-value\r"}
+	var stderr bytes.Buffer
+	started := time.Now()
+	code := run([]string{"backup", "--", "sh", "-c", "exit 3"}, func(key string) string { return env[key] }, nil, io.Discard, &stderr, defaultEventDelivery())
+	if code != 3 || time.Since(started) > 2*time.Second {
+		t.Fatalf("exit=%d after %s, want 3 without retries", code, time.Since(started))
+	}
+	if !strings.Contains(stderr.String(), "WOZNIAK_TOKEN contains control characters") || strings.Contains(stderr.String(), "secret-value") {
+		t.Fatalf("stderr=%q", stderr.String())
+	}
+}
+
 func TestDeliveryReportsProblemCode(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
@@ -206,6 +248,7 @@ func TestFinishMessage(t *testing.T) {
 	}{
 		{commandResult{exitCode: 3}, "command exited with code 3"},
 		{commandResult{exitCode: 143, signal: syscall.SIGTERM}, "command killed by signal 15 (terminated)"},
+		{commandResult{exitCode: 143, signal: syscall.SIGTERM, skipped: true}, "command not started: jobrun got signal 15 (terminated)"},
 		{commandResult{exitCode: 127, startErr: errors.New("no such file")}, "could not start command: no such file"},
 	} {
 		if got := finishMessage(tc.result); got != tc.want {

@@ -20,11 +20,51 @@ export function RowsSkeleton({ label }: { label: string }) {
   );
 }
 
+export function InspectorSkeleton() {
+  return (
+    <aside
+      role="status"
+      aria-label="Загрузка выбранной задачи"
+      className="space-y-3"
+    >
+      <Skeleton className="h-7 w-4/5" />
+      <Skeleton className="h-4 w-32" />
+      <Skeleton className="h-16 w-full" />
+    </aside>
+  );
+}
+
+export function JournalSkeleton() {
+  return (
+    <div className="journal">
+      <div className="journal-main">
+        <div className="table-heading">
+          <h1>Задачи</h1>
+        </div>
+        <RowsSkeleton label="Загрузка списка задач" />
+      </div>
+      <InspectorSkeleton />
+    </div>
+  );
+}
+
+export function TableSkeleton() {
+  return (
+    <div className="registry">
+      <div className="table-heading">
+        <h1>Все задачи</h1>
+      </div>
+      <RowsSkeleton label="Загрузка списка задач" />
+    </div>
+  );
+}
+
+/** As tall as two charts with their captions, so that nothing jumps. */
 export function ChartSkeleton({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={label} className="grid gap-3 md:grid-cols-2">
-      <Skeleton className="h-44 w-full" />
-      <Skeleton className="h-44 w-full" />
+    <div role="status" aria-label={label} className="grid md:grid-cols-2">
+      <Skeleton className="h-78 w-full" />
+      <Skeleton className="h-78 w-full" />
     </div>
   );
 }
@@ -44,7 +84,7 @@ export function DetailSkeleton({
       }
       className={cn("space-y-5", showBack && "run-page")}
     >
-      {showBack && <Skeleton className="h-5 w-36" />}
+      {showBack && <Skeleton className="h-6 w-36" />}
       <div className="detail-heading">
         <div className="w-full space-y-2">
           <Skeleton className="h-10 w-80 max-w-full" />
@@ -52,16 +92,8 @@ export function DetailSkeleton({
         </div>
         <Skeleton className="h-6 w-24 shrink-0" />
       </div>
-      <div className="detail-grid">
-        <div className="space-y-3">
-          <Skeleton className="h-6 w-44" />
-          <Skeleton className="h-40 w-full" />
-        </div>
-        <div className="space-y-3">
-          <Skeleton className="h-6 w-36" />
-          <Skeleton className="h-40 w-full" />
-        </div>
-      </div>
+      <Skeleton className="h-78 w-full" />
+      <Skeleton className="h-40 w-full" />
     </div>
   );
 }

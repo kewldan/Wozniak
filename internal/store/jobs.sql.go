@@ -50,6 +50,42 @@ func (q *Queries) GetJobForNotification(ctx context.Context, id string) (Job, er
 	return i, err
 }
 
+const jobWeeklySuccessRate = `-- name: JobWeeklySuccessRate :many
+SELECT (100.0 * count(*) FILTER (WHERE exit_code = 0) / count(*))::double precision AS percent
+FROM runs
+WHERE job_id = $1
+  AND finish_received_at >= $2::timestamptz
+  AND finish_received_at < $3::timestamptz
+HAVING count(*) > 0
+`
+
+type JobWeeklySuccessRateParams struct {
+	JobID     string    `json:"job_id"`
+	RangeFrom time.Time `json:"range_from"`
+	RangeTo   time.Time `json:"range_to"`
+}
+
+// No row when the job has no finished runs in the range.
+func (q *Queries) JobWeeklySuccessRate(ctx context.Context, arg JobWeeklySuccessRateParams) ([]float64, error) {
+	rows, err := q.db.Query(ctx, jobWeeklySuccessRate, arg.JobID, arg.RangeFrom, arg.RangeTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []float64
+	for rows.Next() {
+		var percent float64
+		if err := rows.Scan(&percent); err != nil {
+			return nil, err
+		}
+		items = append(items, percent)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJobs = `-- name: ListJobs :many
 SELECT id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds FROM jobs WHERE removed_at IS NULL ORDER BY id
 `
@@ -101,7 +137,7 @@ func (q *Queries) RemoveJobsExcept(ctx context.Context, arg RemoveJobsExceptPara
 	return result.RowsAffected(), nil
 }
 
-const upsertJob = `-- name: UpsertJob :one
+const upsertJob = `-- name: UpsertJob :exec
 INSERT INTO jobs (
   id, name, start_interval_seconds, max_duration_seconds,
   start_grace_seconds, finish_grace_seconds, monitoring_since
@@ -117,7 +153,6 @@ ON CONFLICT (id) DO UPDATE SET
     ELSE excluded.monitoring_since
   END,
   removed_at = NULL
-RETURNING id, name, start_interval_seconds, max_duration_seconds, start_grace_seconds, monitoring_since, removed_at, finish_grace_seconds
 `
 
 type UpsertJobParams struct {
@@ -131,8 +166,8 @@ type UpsertJobParams struct {
 }
 
 // A job that comes back after removal starts monitoring over.
-func (q *Queries) UpsertJob(ctx context.Context, arg UpsertJobParams) (Job, error) {
-	row := q.db.QueryRow(ctx, upsertJob,
+func (q *Queries) UpsertJob(ctx context.Context, arg UpsertJobParams) error {
+	_, err := q.db.Exec(ctx, upsertJob,
 		arg.ID,
 		arg.Name,
 		arg.StartIntervalSeconds,
@@ -141,18 +176,7 @@ func (q *Queries) UpsertJob(ctx context.Context, arg UpsertJobParams) (Job, erro
 		arg.FinishGraceSeconds,
 		arg.MonitoringSince,
 	)
-	var i Job
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.StartIntervalSeconds,
-		&i.MaxDurationSeconds,
-		&i.StartGraceSeconds,
-		&i.MonitoringSince,
-		&i.RemovedAt,
-		&i.FinishGraceSeconds,
-	)
-	return i, err
+	return err
 }
 
 const weeklySuccessRates = `-- name: WeeklySuccessRates :many

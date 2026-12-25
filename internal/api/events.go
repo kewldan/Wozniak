@@ -1,22 +1,24 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"math"
 	"mime"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kewldan/Wozniak/internal/apigen"
+	"github.com/kewldan/Wozniak/internal/config"
 	"github.com/kewldan/Wozniak/internal/store"
 )
 
@@ -24,9 +26,10 @@ const (
 	maxEventBodyBytes = 16 << 10
 	maxHostLength     = 253
 	maxMessageLength  = 1024
+	// The longest max_duration a job can have, about 68 years. Larger values
+	// would overflow the sample times computed from them.
+	maxRunMs = math.MaxInt32 * 1000
 )
-
-var jobIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type EventRecorder interface {
 	RecordEvent(ctx context.Context, in store.EventInput) (store.EventReceipt, error)
@@ -34,55 +37,47 @@ type EventRecorder interface {
 
 func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
-		writeProblem(w, http.StatusUnsupportedMediaType, newProblem("Unsupported media type", http.StatusUnsupportedMediaType, apigen.ErrorCodeUnsupportedMediaType, "Content-Type must be application/json"))
+		s.rejectEvent(w, r, "", newProblem("Unsupported media type", http.StatusUnsupportedMediaType, apigen.ErrorCodeUnsupportedMediaType, "Content-Type must be application/json"))
 		return
+	}
+
+	invalidJSON := func(title, detail string) {
+		s.rejectEvent(w, r, "", newProblem(title, http.StatusBadRequest, apigen.ErrorCodeInvalidJson, detail))
 	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxEventBodyBytes+1))
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, newProblem("Invalid request body", http.StatusBadRequest, apigen.ErrorCodeInvalidJson, "request body could not be read"))
+		invalidJSON("Invalid request body", "request body could not be read")
 		return
 	}
 	if len(body) > maxEventBodyBytes {
-		writeProblem(w, http.StatusRequestEntityTooLarge, newProblem("Payload too large", http.StatusRequestEntityTooLarge, apigen.ErrorCodePayloadTooLarge, "request body exceeds 16384 bytes"))
+		s.rejectEvent(w, r, "", newProblem("Payload too large", http.StatusRequestEntityTooLarge, apigen.ErrorCodePayloadTooLarge, "request body exceeds 16384 bytes"))
 		return
 	}
-
 	if !utf8.Valid(body) {
-		writeProblem(w, http.StatusBadRequest, newProblem("Invalid JSON", http.StatusBadRequest, apigen.ErrorCodeInvalidJson, "request body is not valid UTF-8"))
-		return
-	}
-	if hasNULByteEscape(body) {
-		writeProblem(w, http.StatusBadRequest, newProblem("Validation failed", http.StatusBadRequest, apigen.ErrorCodeValidationFailed, "strings must not contain NUL characters"))
+		invalidJSON("Invalid JSON", "request body is not valid UTF-8")
 		return
 	}
 
-	var event apigen.Event
-	if err := json.Unmarshal(body, &event); err != nil {
-		writeProblem(w, http.StatusBadRequest, newProblem("Invalid JSON", http.StatusBadRequest, apigen.ErrorCodeInvalidJson, "request body is not a valid event"))
+	var fields eventFields
+	if err := json.Unmarshal(body, &fields); err != nil {
+		invalidJSON("Invalid JSON", "request body is not a valid event")
+		return
+	}
+	if err := checkStorable(body); err != nil {
+		s.rejectEvent(w, r, "", validationProblem(err))
 		return
 	}
 
-	input, err := eventInput(event, body)
+	input, err := fields.input(body)
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, newProblem("Validation failed", http.StatusBadRequest, apigen.ErrorCodeValidationFailed, err.Error()))
+		s.rejectEvent(w, r, input.JobID, validationProblem(err))
 		return
 	}
 
-	ctx := r.Context()
-
-	receipt, err := s.events.RecordEvent(ctx, input)
+	receipt, err := s.events.RecordEvent(r.Context(), input)
 	if err != nil {
-		if errors.Is(err, store.ErrJobNotFound) {
-			writeProblem(w, http.StatusUnprocessableEntity, newProblem("Unknown job", http.StatusUnprocessableEntity, apigen.ErrorCodeUnknownJob, "job "+input.JobID+" is not configured"))
-			return
-		}
-		if errors.Is(err, store.ErrRunJobMismatch) {
-			writeProblem(w, http.StatusConflict, newProblem("Run belongs to another job", http.StatusConflict, apigen.ErrorCodeRunJobMismatch, "run "+input.RunID.String()+" already belongs to another job"))
-			return
-		}
-		log.Printf("event: record %s for run %s: %v", input.Type, input.RunID, err)
-		writeProblem(w, http.StatusInternalServerError, newProblem("Internal server error", http.StatusInternalServerError, apigen.ErrorCodeInternal, ""))
+		s.eventStoreError(w, r, input, err)
 		return
 	}
 
@@ -99,142 +94,135 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// PostgreSQL jsonb rejects NUL even in unknown fields and object keys.
-// Skip each escape as a pair so a literal backslash cannot start another one.
-func hasNULByteEscape(body []byte) bool {
-	for i := 0; i < len(body); i++ {
-		if body[i] != '\\' {
-			continue
-		}
-		i++
-		if bytes.HasPrefix(body[i:], []byte("u0000")) {
-			return true
-		}
-	}
-	return false
-}
-
-func eventInput(event apigen.Event, payload []byte) (store.EventInput, error) {
-	kind, err := event.Discriminator()
-	if err != nil {
-		return store.EventInput{}, errors.New("type is required")
-	}
-
-	switch kind {
-	case "start":
-		start, err := event.AsStartEvent()
-		if err != nil {
-			return store.EventInput{}, errors.New("start event is malformed")
-		}
-		if err := validateEventBase(start.RunId, start.JobId, start.OccurredAt, start.Host, start.Message); err != nil {
-			return store.EventInput{}, err
-		}
-
-		return store.EventInput{
-			RunID:      uuid.UUID(start.RunId),
-			JobID:      start.JobId,
-			Type:       "start",
-			OccurredAt: start.OccurredAt.UTC(),
-			Host:       nonBlankHost(start.Host),
-			Message:    start.Message,
-			Payload:    payload,
-		}, nil
-
-	case "finish":
-		finish, err := event.AsFinishEvent()
-		if err != nil {
-			return store.EventInput{}, errors.New("finish event is malformed")
-		}
-		if err := validateEventBase(finish.RunId, finish.JobId, finish.OccurredAt, finish.Host, finish.Message); err != nil {
-			return store.EventInput{}, err
-		}
-		var present struct {
-			ExitCode   *int            `json:"exit_code"`
-			DurationMs *int64          `json:"duration_ms"`
-			Resources  json.RawMessage `json:"resources"`
-		}
-		if err := json.Unmarshal(payload, &present); err != nil {
-			return store.EventInput{}, errors.New("exit_code and duration_ms must be numbers")
-		}
-		if present.ExitCode == nil {
-			return store.EventInput{}, errors.New("exit_code is required for finish events")
-		}
-		if present.DurationMs == nil {
-			return store.EventInput{}, errors.New("duration_ms is required for finish events")
-		}
-		if *present.ExitCode < 0 || *present.ExitCode > 255 {
-			return store.EventInput{}, errors.New("exit_code must be between 0 and 255")
-		}
-		if *present.DurationMs < 0 {
-			return store.EventInput{}, errors.New("duration_ms must not be negative")
-		}
-
-		exitCode := int16(*present.ExitCode)
-		durationMs := *present.DurationMs
-
-		var resources *store.ResourceUsage
-		if present.Resources != nil {
-			if finish.Resources == nil {
-				return store.EventInput{}, errors.New("resources must be an object")
-			}
-			if err := validateResourceFields(present.Resources); err != nil {
-				return store.EventInput{}, err
-			}
-			resources, err = resourceUsage(*finish.Resources)
-			if err != nil {
-				return store.EventInput{}, err
-			}
-		}
-
-		return store.EventInput{
-			RunID:      uuid.UUID(finish.RunId),
-			JobID:      finish.JobId,
-			Type:       "finish",
-			OccurredAt: finish.OccurredAt.UTC(),
-			Host:       nonBlankHost(finish.Host),
-			Message:    finish.Message,
-			ExitCode:   &exitCode,
-			DurationMs: &durationMs,
-			Resources:  resources,
-			Payload:    payload,
-		}, nil
-
+func (s *Server) eventStoreError(w http.ResponseWriter, r *http.Request, input store.EventInput, err error) {
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, store.ErrJobNotFound):
+		s.rejectEvent(w, r, input.JobID, newProblem("Unknown job", http.StatusUnprocessableEntity, apigen.ErrorCodeUnknownJob, "job "+input.JobID+" is not configured"))
+	case errors.Is(err, store.ErrRunJobMismatch):
+		s.rejectEvent(w, r, input.JobID, newProblem("Run belongs to another job", http.StatusConflict, apigen.ErrorCodeRunJobMismatch, "run "+input.RunID.String()+" already belongs to another job"))
+	case errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22"):
+		// Data exception: the same body fails every time, so a retry is useless.
+		log.Printf("event: database refused %s for run %s: %v", input.Type, input.RunID, err)
+		s.rejectEvent(w, r, input.JobID, validationProblem(errors.New("event contains a value the database cannot store")))
 	default:
-		return store.EventInput{}, errors.New("type must be start or finish")
+		storeError(w, r, fmt.Sprintf("event: record %s for run %s", input.Type, input.RunID), err)
 	}
 }
 
-func validateEventBase(runID uuid.UUID, jobID string, occurredAt time.Time, host *string, message *string) error {
-	if runID == uuid.Nil {
-		return errors.New("run_id is required")
-	}
-	if !jobIDPattern.MatchString(jobID) {
-		return errors.New("job_id does not match the job id pattern")
-	}
-	if occurredAt.IsZero() {
-		return errors.New("occurred_at is required")
-	}
-	if host != nil && utf8.RuneCountInString(*host) > maxHostLength {
-		return errors.New("host is too long")
-	}
-	if message != nil && utf8.RuneCountInString(*message) > maxMessageLength {
-		return errors.New("message is too long")
-	}
-
-	return nil
+// eventFields keeps every field raw, so one answer can name all bad fields
+// and tell a missing value from zero.
+type eventFields struct {
+	Type       json.RawMessage `json:"type"`
+	JobID      json.RawMessage `json:"job_id"`
+	RunID      json.RawMessage `json:"run_id"`
+	OccurredAt json.RawMessage `json:"occurred_at"`
+	Host       json.RawMessage `json:"host"`
+	Message    json.RawMessage `json:"message"`
+	ExitCode   json.RawMessage `json:"exit_code"`
+	DurationMs json.RawMessage `json:"duration_ms"`
+	Resources  json.RawMessage `json:"resources"`
 }
 
-func newProblem(title string, status int, code apigen.ErrorCode, detail string) apigen.Problem {
-	p := apigen.Problem{
-		Title:  title,
-		Status: status,
-		Code:   code,
+func (e *validationError) add(field, message string) {
+	*e = append(*e, fieldError{Field: field, Message: message})
+}
+
+// optionalField returns nil for an absent, null or malformed value.
+func optionalField[T any](problems *validationError, name string, raw json.RawMessage, malformed string) *T {
+	if raw == nil || string(raw) == "null" {
+		return nil
 	}
-	if detail != "" {
-		p.Detail = &detail
+	var value T
+	if err := json.Unmarshal(raw, &value); err != nil {
+		problems.add(name, malformed)
+		return nil
+	}
+	return &value
+}
+
+func requiredField[T any](problems *validationError, name string, raw json.RawMessage, malformed, missing string) *T {
+	if raw == nil || string(raw) == "null" {
+		problems.add(name, missing)
+		return nil
+	}
+	return optionalField[T](problems, name, raw, malformed)
+}
+
+// input validates the event. On error it still returns the job ID for the log.
+func (f eventFields) input(payload []byte) (store.EventInput, error) {
+	const required = "required"
+	var problems validationError
+	in := store.EventInput{Payload: payload}
+
+	if kind := requiredField[string](&problems, "type", f.Type, "must be start or finish", required); kind != nil {
+		in.Type = *kind
+		if in.Type != "start" && in.Type != "finish" {
+			problems.add("type", "must be start or finish")
+		}
+	}
+	if id := requiredField[string](&problems, "job_id", f.JobID, "must be a string", required); id != nil {
+		in.JobID = *id
+		if !config.ValidJobID(in.JobID) {
+			problems.add("job_id", "must be a job ID like nightly-backup")
+		}
+	}
+	if id := requiredField[uuid.UUID](&problems, "run_id", f.RunID, "must be a UUID", required); id != nil {
+		in.RunID = *id
+		if in.RunID == uuid.Nil {
+			problems.add("run_id", "must not be the nil UUID")
+		}
+	}
+	if at := requiredField[time.Time](&problems, "occurred_at", f.OccurredAt, "must be an RFC 3339 time", required); at != nil {
+		in.OccurredAt = at.UTC()
+		if in.OccurredAt.IsZero() || !encodableYear(in.OccurredAt) {
+			problems.add("occurred_at", "is out of range")
+		}
+	}
+	in.Host = nonBlankHost(optionalField[string](&problems, "host", f.Host, "must be a string"))
+	if in.Host != nil && utf8.RuneCountInString(*in.Host) > maxHostLength {
+		problems.add("host", fmt.Sprintf("must be at most %d characters", maxHostLength))
+	}
+	in.Message = optionalField[string](&problems, "message", f.Message, "must be a string")
+	if in.Message != nil && utf8.RuneCountInString(*in.Message) > maxMessageLength {
+		problems.add("message", fmt.Sprintf("must be at most %d characters", maxMessageLength))
+	}
+	if in.Type == "finish" {
+		f.finish(&in, &problems)
 	}
 
-	return p
+	if len(problems) > 0 {
+		return store.EventInput{JobID: in.JobID}, problems
+	}
+	return in, nil
+}
+
+func (f eventFields) finish(in *store.EventInput, problems *validationError) {
+	const required = "required for finish events"
+
+	if code := requiredField[int](problems, "exit_code", f.ExitCode, "must be an integer", required); code != nil {
+		if *code < 0 || *code > 255 {
+			problems.add("exit_code", "must be between 0 and 255")
+		} else {
+			exitCode := int16(*code)
+			in.ExitCode = &exitCode
+		}
+	}
+	if duration := requiredField[int64](problems, "duration_ms", f.DurationMs, "must be an integer", required); duration != nil {
+		if *duration < 0 || *duration > maxRunMs {
+			problems.add("duration_ms", fmt.Sprintf("must be between 0 and %d", int64(maxRunMs)))
+		} else {
+			in.DurationMs = duration
+		}
+	}
+	if f.Resources != nil {
+		in.Resources = resourceUsage(problems, f.Resources, in.DurationMs)
+	}
+}
+
+// encodableYear reports whether JSON can carry the time as RFC 3339.
+func encodableYear(t time.Time) bool {
+	return t.Year() >= 1 && t.Year() <= 9999
 }
 
 func nonBlankHost(host *string) *string {

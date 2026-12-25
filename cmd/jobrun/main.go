@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"regexp"
 	"strings"
 	"syscall"
@@ -90,14 +89,16 @@ func run(args []string, getenv func(string) string, stdin io.Reader, stdout, std
 		_, _ = fmt.Fprintf(stderr, "jobrun: %v\n", err)
 		return 1
 	}
+	signals, stop := watchSignals()
+	defer stop()
 	delivery = delivery.withEnv(getenv, stderr)
 	if len(cfg.missing) > 0 {
 		_, _ = fmt.Fprintf(stderr, "jobrun: cannot report run %s for %q: missing environment variables: %s\n",
 			cfg.runID, cfg.jobID, strings.Join(cfg.missing, ", "))
-		return execute(cfg.command, stdin, stdout, stderr).exitCode
+		return execute(signals, cfg.command, stdin, stdout, stderr).exitCode
 	}
 
-	return runMonitored(cfg, stdin, stdout, stderr, delivery)
+	return runMonitored(signals, cfg, stdin, stdout, stderr, delivery)
 }
 
 type commandResult struct {
@@ -105,16 +106,11 @@ type commandResult struct {
 	signal    os.Signal
 	duration  time.Duration
 	startErr  error
+	skipped   bool // a signal arrived before the command started
 	resources *apigen.ResourceUsage
 }
 
-var forwardedSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
-
-func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) commandResult {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, forwardedSignals...)
-	defer signal.Stop(signals)
-
+func execute(signals <-chan os.Signal, command []string, stdin io.Reader, stdout, stderr io.Writer) commandResult {
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	cmd.Env = commandEnv(os.Environ())
@@ -138,7 +134,7 @@ func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) comman
 		case <-sampler.ticks:
 			sampler.sample()
 		case sig := <-signals:
-			_ = cmd.Process.Signal(sig)
+			forward(cmd.Process, sig)
 		case err = <-done:
 			waiting = false
 		}
@@ -151,7 +147,7 @@ func execute(command []string, stdin io.Reader, stdout, stderr io.Writer) comman
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			return commandResult{exitCode: 128 + int(status.Signal()), signal: status.Signal(), duration: duration, resources: resources}
+			return commandResult{exitCode: signalExitCode(status.Signal()), signal: status.Signal(), duration: duration, resources: resources}
 		}
 		return commandResult{exitCode: exitErr.ExitCode(), duration: duration, resources: resources}
 	}

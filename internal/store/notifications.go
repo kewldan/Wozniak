@@ -2,85 +2,207 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kewldan/Wozniak/internal/monitor"
 )
 
-// ObserveNotifications records significant transitions and queues them atomically.
-// A pending or running job has not demonstrated recovery.
-func (q *Queries) ObserveNotifications(ctx context.Context, at time.Time, statuses []JobStatus) error {
-	ids := make([]string, 0, len(statuses))
-	states := make([]string, 0, len(statuses))
-	for _, status := range statuses {
-		ids = append(ids, status.Job.ID)
-		states = append(states, string(status.State.State))
+// ErrNoNotification means that no queued message is ready to be sent.
+var ErrNoNotification = errors.New("no notification is ready")
+
+// NotificationObserver turns evaluated job states into queued alerts.
+type NotificationObserver struct {
+	pool *pgxpool.Pool
+}
+
+func NewNotificationObserver(pool *pgxpool.Pool) *NotificationObserver {
+	return &NotificationObserver{pool: pool}
+}
+
+// Observe queues alerts for jobs whose state calls for one. The given states
+// only select the candidates: an event may have been committed since they were
+// read, so every transition is computed again under the job's row lock, the
+// lock event ingestion holds. One failing job does not stop the others.
+func (o *NotificationObserver) Observe(ctx context.Context, statuses []JobStatus) error {
+	rows, err := New(o.pool).ListNotificationStates(ctx)
+	if err != nil {
+		return fmt.Errorf("list notification states: %w", err)
 	}
-	_, err := q.db.Exec(ctx, `
-WITH observed AS (
-  SELECT job_id, status,
-         CASE WHEN status IN ('failed', 'start_overdue', 'finish_overdue') THEN status END AS problem
-  FROM unnest($1::text[], $2::text[]) AS o(job_id, status)
-), changes AS (
-  INSERT INTO job_notification_state AS s (job_id, problem, observed_at)
-  SELECT job_id, problem, $3 FROM observed ORDER BY job_id
-  ON CONFLICT (job_id) DO UPDATE SET
-    problem = CASE WHEN (SELECT status FROM observed WHERE job_id = excluded.job_id) IN ('pending', 'running')
-                   THEN s.problem ELSE excluded.problem END,
-    observed_at = excluded.observed_at
-  WHERE s.observed_at < excluded.observed_at
-  RETURNING WITH (OLD AS previous, NEW AS current)
-    current.job_id, current.problem, previous.problem AS previous_problem
-)
-INSERT INTO telegram_outbox (job_id, status)
-SELECT job_id, COALESCE(problem, 'succeeded')
-FROM changes WHERE problem IS DISTINCT FROM previous_problem
-ORDER BY job_id`, ids, states, at)
-	return err
+	known := make(map[string]monitor.Problem, len(rows))
+	for _, row := range rows {
+		known[row.JobID] = row.problem()
+	}
+
+	var problems []error
+	for _, status := range statuses {
+		prev := known[status.Job.ID]
+		if next, _ := monitor.NextProblem(prev, status.Job.Monitor(), status.State); next == prev {
+			continue
+		}
+		if err := o.observeJob(ctx, status.Job.ID); err != nil {
+			problems = append(problems, fmt.Errorf("observe job %s: %w", status.Job.ID, err))
+		}
+	}
+	return errors.Join(problems...)
 }
 
+func (o *NotificationObserver) observeJob(ctx context.Context, id string) error {
+	return pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		q := New(tx)
+		job, err := q.GetJobForNotification(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return q.observe(ctx, job, nil)
+	})
+}
+
+// observe evaluates a job and queues an alert when its problem changed. The
+// caller holds the job's row lock. finished is the run whose finish has just
+// been stored, if any.
+func (q *Queries) observe(ctx context.Context, job Job, finished *monitor.Run) error {
+	runs, err := q.ListStateRunsForJob(ctx, job.ID)
+	if err != nil {
+		return fmt.Errorf("list state runs: %w", err)
+	}
+	now := time.Now().UTC()
+	status, _ := evaluate(job, runs, now)
+	state := status.State
+
+	prev, err := q.currentProblem(ctx, job.ID)
+	if err != nil {
+		return err
+	}
+	next, announce := monitor.NextProblem(prev, job.Monitor(), state)
+	if finished != nil {
+		next, announce = monitor.NextProblemOnFinish(prev, job.Monitor(), state, *finished)
+	}
+	message := QueueNotificationParams{JobID: job.ID, Status: string(announce), Since: &state.Since}
+	run := state.LastRun
+	if announce == monitor.Failed && finished != nil && finished.ExitCode != 0 {
+		run, message.Since = finished, &finished.FinishedAt
+	}
+
+	if next != prev {
+		params := SaveNotificationStateParams{JobID: job.ID, ObservedAt: now}
+		if next.Status != "" {
+			problem := string(next.Status)
+			params.Problem, params.ProblemSince = &problem, &next.Since
+		}
+		if err := q.SaveNotificationState(ctx, params); err != nil {
+			return fmt.Errorf("save notification state: %w", err)
+		}
+	}
+	if announce == "" {
+		return nil
+	}
+	// A missed start has no run of its own.
+	if run != nil && announce != monitor.StartOverdue {
+		message.RunID = &run.ID
+		if run.Finished() {
+			code := int16(run.ExitCode)
+			message.ExitCode = &code
+		}
+	}
+	if err := q.QueueNotification(ctx, message); err != nil {
+		return fmt.Errorf("queue notification: %w", err)
+	}
+	return nil
+}
+
+func (q *Queries) currentProblem(ctx context.Context, jobID string) (monitor.Problem, error) {
+	row, err := q.GetNotificationState(ctx, jobID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return monitor.Problem{}, nil
+	}
+	if err != nil {
+		return monitor.Problem{}, fmt.Errorf("get notification state: %w", err)
+	}
+	return row.problem(), nil
+}
+
+func (s JobNotificationState) problem() monitor.Problem {
+	var p monitor.Problem
+	if s.Problem != nil {
+		p.Status = monitor.Status(*s.Problem)
+		if s.ProblemSince != nil {
+			p.Since = *s.ProblemSince
+		}
+	}
+	return p
+}
+
+// Notification is one queued message.
 type Notification struct {
-	ID     int64
-	JobID  string
-	Status monitor.Status
+	ID      int64
+	JobID   string
+	JobName string
+	Status  monitor.Status
+	// Since is when the announced state began. Since, RunID and ExitCode are
+	// nil when unknown or not applicable.
+	Since    *time.Time
+	RunID    *uuid.UUID
+	ExitCode *int16
+	Attempts NotificationAttempts
 }
 
-// PeekNotification leaves the message pending while the HTTP request is prepared.
+// NotificationAttempts counts failed deliveries of one message.
+type NotificationAttempts struct {
+	// Unsent attempts certainly did not reach Telegram.
+	Unsent int
+	// Unconfirmed attempts may have delivered the message.
+	Unconfirmed int
+}
+
+// PeekNotification returns the next message without marking it, or
+// ErrNoNotification.
 func (q *Queries) PeekNotification(ctx context.Context) (Notification, error) {
-	var n Notification
-	err := q.db.QueryRow(ctx, `
-SELECT id, job_id, status FROM (
-  SELECT id, job_id, status, ready_at
-  FROM telegram_outbox WHERE dispatch_started_at IS NULL
-  ORDER BY id LIMIT 1
-) AS next WHERE ready_at <= now()`).Scan(&n.ID, &n.JobID, &n.Status)
-	return n, err
+	row, err := q.PeekOutbox(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Notification{}, ErrNoNotification
+	}
+	if err != nil {
+		return Notification{}, err
+	}
+	return Notification{
+		ID: row.ID, JobID: row.JobID, JobName: row.JobName, Status: monitor.Status(row.Status),
+		Since: row.Since, RunID: row.RunID, ExitCode: row.ExitCode,
+		Attempts: NotificationAttempts{Unsent: int(row.UnsentAttempts), Unconfirmed: int(row.UnconfirmedAttempts)},
+	}, nil
 }
 
 // BeginNotification records the dispatch boundary and lets only one worker
-// send the request. An attempt with an unknown outcome is not sent again.
+// send the request. A message interrupted by a crash after it stays marked and
+// is not sent again.
 func (q *Queries) BeginNotification(ctx context.Context, id int64) (bool, error) {
-	tag, err := q.db.Exec(ctx, `
-UPDATE telegram_outbox SET dispatch_started_at = now()
-WHERE id = $1 AND dispatch_started_at IS NULL AND ready_at <= now()`, id)
-	return tag.RowsAffected() == 1, err
+	started, err := q.BeginOutbox(ctx, id)
+	return started == 1, err
 }
 
+// FinishNotification removes a delivered or rejected message.
 func (q *Queries) FinishNotification(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, `DELETE FROM telegram_outbox WHERE id = $1 AND dispatch_started_at IS NOT NULL`, id)
-	return err
+	return q.FinishOutbox(ctx, id)
 }
 
-func (q *Queries) RetryNotification(ctx context.Context, id int64, delay time.Duration) error {
-	_, err := q.db.Exec(ctx, `
-UPDATE telegram_outbox SET ready_at = now() + $2 * INTERVAL '1 second', dispatch_started_at = NULL
-WHERE id = $1 AND dispatch_started_at IS NOT NULL`, id, delay.Seconds())
-	return err
+// RetryNotification returns a message to the queue for a later attempt.
+func (q *Queries) RetryNotification(ctx context.Context, id int64, delay time.Duration, attempts NotificationAttempts) error {
+	return q.RequeueOutbox(ctx, RequeueOutboxParams{
+		ID: id, DelaySeconds: delay.Seconds(),
+		UnsentAttempts: int32(attempts.Unsent), UnconfirmedAttempts: int32(attempts.Unconfirmed),
+	})
 }
 
-// PruneNotifications removes old attempts, leaving unsent and rate-limited
-// notifications alone because they have no dispatch timestamp.
+// PruneNotifications removes old attempts, leaving waiting messages alone
+// because they have no dispatch timestamp.
 func (q *Queries) PruneNotifications(ctx context.Context, before time.Time) error {
-	_, err := q.db.Exec(ctx, `DELETE FROM telegram_outbox WHERE dispatch_started_at < $1`, before)
-	return err
+	return q.PruneOutbox(ctx, before)
 }

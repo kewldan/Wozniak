@@ -1,289 +1,271 @@
-import { Select } from "@base-ui/react/select";
-import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  ChevronRight,
-  ChevronsUpDown,
-} from "lucide-react";
+"use client";
+
+import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { Fragment, type ReactNode, useState } from "react";
-import { formatInterval, formatRunDuration } from "@/lib/format-monitoring";
+import { Fragment, useState } from "react";
+import { useJobs } from "@/lib/api-hooks";
 import {
-  columns,
-  deadline,
+  formatInterval,
+  formatPercent,
+  formatRunDuration,
+} from "@/lib/format-monitoring";
+import {
+  advice,
+  filterJobs,
+  hasOldRun,
   issue,
   type Job,
+  type JobSort,
   orderJobs,
-  reason,
+  type SortKey,
+  sortKeys,
+  sortLabels,
+  startsDescending,
+  stateLabel,
 } from "@/lib/job-view";
+import { parseJobView, sortPatch } from "@/lib/url-state";
+import { useRememberView, useUrlState } from "@/lib/use-url-state";
+import { DeadlineCell } from "./deadline-cell";
+import { JobFilterBar, JobSearch } from "./filter-controls";
+import { HostsSummary } from "./hosts-summary";
+import { RowsSkeleton } from "./loading-skeleton";
+import { LongText } from "./long-text";
 import {
+  Advice,
   isLateFinish,
   LateMark,
   MobileColumnLabel,
+  RequestError,
   StatusBadge,
-  statusAppearance,
 } from "./monitoring";
-
 import { Timestamp } from "./timestamp";
 
-const sortOptions = columns.map((label, value) => ({ label, value }));
+const columns: SortKey[] = [
+  "name",
+  "state",
+  "run",
+  "duration",
+  "deadline",
+  "success",
+];
 
-export function JobTable({
-  jobs,
-  shown,
-  now,
-  search,
-}: {
-  jobs: Job[];
-  shown: Job[];
-  now: string;
-  search: ReactNode;
-}) {
-  const [sort, setSort] = useState({ column: 1, desc: false });
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const failures = jobs.filter((j) => j.state === "failed").length;
-  const overdue = jobs.filter(issue).length - failures;
-  const Arrow = sort.desc ? ArrowDown : ArrowUp;
+export function JobsTable() {
+  const { data, error, isLoading, mutate, updatedAt } = useJobs();
+  const [params, update] = useUrlState();
+  const view = parseJobView(params);
+  useRememberView("list");
+  const all = data?.items ?? [];
+  const shown = orderJobs(filterJobs(all, view), view.sort.key, view.sort.desc);
+  const overdue = all.filter((job) => issue(job) && job.state !== "failed");
+  const failed = all.filter(
+    (job) => job.last_run?.status === "failed" && !hasOldRun(job),
+  );
+
   return (
-    <section className="job-table motion-enter">
+    <div className="registry" data-stale={!!error || undefined}>
       <div className="table-heading">
         <div>
           <h1>Все задачи</h1>
-          <p aria-live="polite">
-            Показано {shown.length} из {jobs.length} ·{" "}
-            <span data-state={overdue > 0 ? "start_overdue" : undefined}>
-              Просрочек {overdue}
-            </span>{" "}
-            ·{" "}
-            <span data-state={failures > 0 ? "failed" : undefined}>
-              Ошибок {failures}
-            </span>
-          </p>
+          <HostsSummary />
         </div>
-        {search}
+        <JobSearch query={view.query} update={update} />
       </div>
-      <div className="mobile-sort">
-        <Select.Root
-          items={sortOptions}
-          value={sort.column}
-          onValueChange={(column) => {
-            if (column !== null) setSort({ column, desc: false });
-          }}
-          modal={false}
-        >
-          <Select.Label>Сортировка</Select.Label>
-          <Select.Trigger className="mobile-sort-select">
-            <Select.Value />
-            <Select.Icon>
-              <ChevronsUpDown aria-hidden />
-            </Select.Icon>
-          </Select.Trigger>
-          <Select.Portal>
-            <Select.Positioner
-              alignItemWithTrigger={false}
-              sideOffset={4}
-              className="z-50"
-            >
-              <Select.Popup className="bg-popover text-popover-foreground border-border min-w-[var(--anchor-width)] rounded-lg border p-1 shadow-lg">
-                <Select.List>
-                  {sortOptions.map(({ label, value }) => (
-                    <Select.Item
-                      key={value}
-                      value={value}
-                      className="data-highlighted:bg-muted grid cursor-pointer grid-cols-[1rem_1fr] items-center gap-2 rounded-md p-2 text-sm"
-                    >
-                      <span className="size-4">
-                        <Select.ItemIndicator>
-                          <Check aria-hidden className="size-4" />
-                        </Select.ItemIndicator>
-                      </span>
-                      <Select.ItemText>{label}</Select.ItemText>
-                    </Select.Item>
+      {error !== undefined && (
+        <RequestError
+          error={error}
+          retry={() => mutate()}
+          updatedAt={updatedAt}
+          stale={!!data}
+        />
+      )}
+      {!error && !data && isLoading && (
+        <RowsSkeleton label="Загрузка списка задач" />
+      )}
+      {data && (
+        <>
+          <JobFilterBar
+            jobs={all}
+            view={view}
+            sorts={sortKeys}
+            update={update}
+            sortClassName="lg:hidden"
+          />
+          <p className="hint result-count" role="status">
+            Показано {shown.length} из {all.length} · Просрочено:{" "}
+            {overdue.length} · Последний запуск с ошибкой: {failed.length}
+          </p>
+          <div className="sheet">
+            <table role="table" aria-label="Состояние задач">
+              <thead role="rowgroup" className="sr-only lg:not-sr-only">
+                <tr role="row">
+                  {columns.map((key) => (
+                    <SortHeader
+                      key={key}
+                      column={key}
+                      sort={view.sort}
+                      onSort={(sort) => update(sortPatch(sort))}
+                    />
                   ))}
-                </Select.List>
-              </Select.Popup>
-            </Select.Positioner>
-          </Select.Portal>
-        </Select.Root>
-        <button
-          type="button"
-          aria-label={
-            sort.desc ? "Сортировать по возрастанию" : "Сортировать по убыванию"
-          }
-          onClick={() =>
-            setSort((current) => ({ ...current, desc: !current.desc }))
-          }
-        >
-          <Arrow aria-hidden="true" />
-        </button>
-      </div>
-      <div className="sheet">
-        <table role="table" aria-label="Состояние задач">
-          <thead role="rowgroup" className="sr-only lg:not-sr-only">
-            <tr role="row">
-              {columns.map((title, i) => (
-                <th
-                  key={title}
-                  role="columnheader"
-                  scope="col"
-                  aria-sort={
-                    sort.column === i
-                      ? sort.desc
-                        ? "descending"
-                        : "ascending"
-                      : undefined
-                  }
-                >
+                </tr>
+              </thead>
+              <JobRows jobs={shown} />
+            </table>
+            {!shown.length && (
+              <p className="hint p-4" role="status">
+                {all.length
+                  ? "Нет задач с такими условиями. Измените запрос или сбросьте фильтры."
+                  : "Задачи пока не настроены. Опишите их в config/jobs.yaml и перезапустите сервер."}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function SortHeader({
+  column,
+  sort,
+  onSort,
+}: {
+  column: SortKey;
+  sort: JobSort;
+  onSort: (sort: JobSort) => void;
+}) {
+  const active = sort.key === column;
+  const Arrow = sort.desc ? ArrowDown : ArrowUp;
+  return (
+    <th
+      role="columnheader"
+      scope="col"
+      aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined}
+    >
+      <button
+        type="button"
+        className="hidden lg:inline-flex"
+        onClick={() =>
+          onSort({
+            key: column,
+            desc: active ? !sort.desc : startsDescending(column),
+          })
+        }
+      >
+        {sortLabels[column]}
+        {active && <Arrow aria-hidden="true" />}
+      </button>
+      <span className="lg:hidden">{sortLabels[column]}</span>
+    </th>
+  );
+}
+
+function JobRows({ jobs }: { jobs: Job[] }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  return (
+    <tbody role="rowgroup">
+      {jobs.map((job) => {
+        const run = job.last_run;
+        const open = expanded === job.id;
+        const url = `/jobs/${encodeURIComponent(job.id)}`;
+        return (
+          <Fragment key={job.id}>
+            <tr
+              role="row"
+              className={open ? "selected" : undefined}
+              data-state={job.state}
+            >
+              <th role="rowheader" scope="row">
+                <div className="task-name">
                   <button
                     type="button"
-                    className="hidden lg:inline-flex"
-                    onClick={() =>
-                      setSort({
-                        column: i,
-                        desc: sort.column === i && !sort.desc,
-                      })
-                    }
+                    aria-expanded={open}
+                    aria-label={`Подробности задачи ${job.name}`}
+                    onClick={() => setExpanded(open ? null : job.id)}
                   >
-                    {title}
-                    {sort.column === i && <Arrow aria-hidden="true" />}
+                    <ChevronRight aria-hidden="true" />
                   </button>
-                  <span className="lg:hidden">{title}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {orderJobs(shown, sort.column, sort.desc).map((j, index) => {
-              const r = j.last_run,
-                limit = deadline(j),
-                open = expanded === j.id,
-                url = `/jobs/${encodeURIComponent(j.id)}`;
-              const started = r?.started_at ?? r?.finished_at;
-              const deadlinePassed = Date.parse(limit.at) < Date.parse(now);
-              return (
-                <Fragment key={j.id}>
-                  <tr
-                    role="row"
-                    className={`motion-fade${open ? "selected" : ""}`}
-                    style={{
-                      animationDelay: `${Math.min(index, 8) * 20}ms`,
-                    }}
-                    data-state={j.state}
+                  <Link href={url}>
+                    {job.name}
+                    <small>{job.id}</small>
+                  </Link>
+                </div>
+              </th>
+              <td role="cell">
+                <StatusBadge state={job.state} />
+                <small className="wrap-anywhere">
+                  Машина · {run?.host ?? "—"}
+                </small>
+              </td>
+              <td role="cell">
+                <MobileColumnLabel>{sortLabels.run}</MobileColumnLabel>
+                {run ? (
+                  <Link
+                    href={`/runs/${encodeURIComponent(run.run_id)}`}
+                    title="Открыть запуск"
                   >
-                    <th role="rowheader" scope="row">
-                      <div className="task-name">
-                        <button
-                          type="button"
-                          aria-expanded={open}
-                          aria-label={`Подробности задачи ${j.name}`}
-                          onClick={() => setExpanded(open ? null : j.id)}
-                        >
-                          <ChevronRight aria-hidden="true" />
-                        </button>
-                        <Link href={url}>
-                          {j.name}
-                          <small>{j.id}</small>
-                          <small>
-                            Успешно за 7 дней ·{" "}
-                            {j.weekly_success_percent === undefined
-                              ? "—"
-                              : `${j.weekly_success_percent.toLocaleString(
-                                  "ru-RU",
-                                  {
-                                    maximumFractionDigits: 1,
-                                  },
-                                )} %`}
-                          </small>
-                        </Link>
-                      </div>
-                    </th>
-                    <td
-                      role="cell"
-                      className={issue(j) ? "problem" : undefined}
-                    >
-                      <MobileColumnLabel>{columns[1]}</MobileColumnLabel>
-                      <StatusBadge state={j.state} />
-                      <small className="wrap-anywhere">
-                        Машина · {r?.host ?? "—"}
-                      </small>
-                      {reason(j) && <small>{reason(j)}</small>}
-                    </td>
-                    <td role="cell">
-                      <MobileColumnLabel>{columns[2]}</MobileColumnLabel>
-                      {r && started ? (
-                        <Link
-                          href={`/runs/${encodeURIComponent(r.run_id)}`}
-                          title="Открыть запуск"
-                        >
-                          {!r.started_at && "Завершение · "}
-                          <Timestamp value={started} now={now} />
-                          <small data-state={r.status}>
-                            {statusAppearance[r.status].label}
-                          </small>
-                          {isLateFinish(r) && <LateMark>С опозданием</LateMark>}
-                        </Link>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td role="cell">
-                      <MobileColumnLabel>{columns[3]}</MobileColumnLabel>
-                      {r ? formatRunDuration(r) : "—"}
-                    </td>
-                    <td role="cell">
-                      <MobileColumnLabel>{columns[4]}</MobileColumnLabel>
-                      <span
-                        className="deadline-note"
-                        data-state={
-                          deadlinePassed ? "start_overdue" : undefined
-                        }
-                      >
-                        <Timestamp value={limit.at} now={now} />
-                      </span>
-                      <span className="text-muted-foreground text-xs">
-                        {" "}
-                        · {limit.label.toLowerCase()}
-                      </span>
-                    </td>
-                  </tr>
-                  {open && (
-                    <tr role="row" className="extra motion-fade">
-                      <td role="cell" colSpan={5}>
-                        <div>
-                          {r?.message && <p>{r.message}</p>}Интервал{" "}
-                          {formatInterval(j.settings.start_interval_seconds)} ·
-                          Допуск{" "}
-                          {formatInterval(j.settings.start_grace_seconds)} ·
-                          Лимит{" "}
-                          {formatInterval(j.settings.max_duration_seconds)}
-                          <div className="actions">
-                            <Link href={url}>Открыть задачу</Link>
-                            {r && (
-                              <Link
-                                href={`/runs/${encodeURIComponent(r.run_id)}`}
-                              >
-                                Детали запуска
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-        {!shown.length && (
-          <p className="hint p-4" role="status">
-            {jobs.length
-              ? "По этому запросу задач нет."
-              : "Задачи пока не настроены."}
-          </p>
-        )}
-      </div>
-    </section>
+                    {!run.started_at && "завершён "}
+                    <Timestamp value={run.started_at ?? run.finished_at} />
+                    {hasOldRun(job) ? (
+                      <small>из прошлого периода</small>
+                    ) : (
+                      run.status !== job.state && (
+                        <small data-state={run.status}>
+                          {stateLabel(run.status)}
+                        </small>
+                      )
+                    )}
+                    {isLateFinish(run) && <LateMark>С опозданием</LateMark>}
+                  </Link>
+                ) : (
+                  "—"
+                )}
+              </td>
+              <td role="cell">
+                <MobileColumnLabel>{sortLabels.duration}</MobileColumnLabel>
+                {run ? formatRunDuration(run) : "—"}
+              </td>
+              <td role="cell">
+                <MobileColumnLabel>{sortLabels.deadline}</MobileColumnLabel>
+                <DeadlineCell job={job} />
+              </td>
+              <td role="cell">
+                <MobileColumnLabel>{sortLabels.success}</MobileColumnLabel>
+                {formatPercent(job.weekly_success_percent)}
+              </td>
+            </tr>
+            {open && (
+              <tr role="row" className="extra motion-fade">
+                <td role="cell" colSpan={columns.length}>
+                  <Advice>
+                    {advice(job.state, {
+                      jobId: job.id,
+                      host: run?.host,
+                      code: run?.exit_code,
+                    })}
+                  </Advice>
+                  {run?.message && <LongText>{run.message}</LongText>}
+                  <p>
+                    Интервал запуска{" "}
+                    {formatInterval(job.settings.start_interval_seconds)} ·
+                    Запас на старт{" "}
+                    {formatInterval(job.settings.start_grace_seconds)} ·
+                    Допустимая длительность{" "}
+                    {formatInterval(job.settings.max_duration_seconds)}
+                  </p>
+                  <div className="actions">
+                    <Link href={url}>Открыть задачу</Link>
+                    {run && (
+                      <Link href={`/runs/${encodeURIComponent(run.run_id)}`}>
+                        Открыть запуск
+                      </Link>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )}
+          </Fragment>
+        );
+      })}
+    </tbody>
   );
 }

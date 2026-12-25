@@ -5,9 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTimePreferences } from "@/components/display-settings";
-import { apiMode } from "@/lib/api-client";
-import { useJobs } from "@/lib/api-hooks";
 import { formatClock, formatZone } from "@/lib/format-monitoring";
+import { useServerNow } from "@/lib/server-clock";
 
 export function TasksNavLink() {
   return useMounted() ? <CurrentTasksLinks /> : <TasksLinks />;
@@ -21,7 +20,7 @@ function TasksLinks({ pathname }: { pathname?: string }) {
   const overview =
     pathname === "/"
       ? "page"
-      : pathname?.startsWith("/jobs/")
+      : pathname?.startsWith("/jobs/") || pathname?.startsWith("/runs/")
         ? "location"
         : undefined;
   return (
@@ -41,30 +40,17 @@ function TasksLinks({ pathname }: { pathname?: string }) {
   );
 }
 
+/** Lists show times without a zone, so this is where the page names it. */
 export function DashboardClock() {
   const { timeZone } = useTimePreferences();
-  const [now, setNow] = useState<Date>();
-  const offset = useServerClockOffset();
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-
-    function tick() {
-      const now = Date.now() + offset;
-      setNow(new Date(now));
-      timer = setTimeout(tick, 60_000 - (now % 60_000));
-    }
-
-    tick();
-    return () => clearTimeout(timer);
-  }, [offset]);
-
+  const current = useServerNow();
+  const now = current ? new Date(current) : null;
   const time = now && formatClock(now, timeZone);
 
   return (
     <time
       className="toolbar-clock"
-      title={`Текущее время · ${timeZone}`}
+      title="Время сервера. Все времена на странице — в этом часовом поясе"
       dateTime={time || undefined}
     >
       {time ?? "--:--"} {now && formatZone(now, timeZone)}
@@ -72,21 +58,8 @@ export function DashboardClock() {
   );
 }
 
-function useServerClockOffset() {
-  const serverTime = useJobs().data?.server_time;
-  const [offset, setOffset] = useState(0);
-
-  useEffect(() => {
-    if (serverTime && apiMode === "real") {
-      setOffset(Date.parse(serverTime) - Date.now());
-    }
-  }, [serverTime]);
-
-  return offset;
-}
-
 export function MockDataBadge() {
-  if (apiMode !== "mock") {
+  if (process.env.NEXT_PUBLIC_API_MODE !== "mock") {
     return null;
   }
 

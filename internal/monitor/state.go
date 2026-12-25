@@ -36,17 +36,32 @@ func Evaluate(job Job, runs []Run, now time.Time) JobState {
 		lastCopy := *last
 		st.LastRun = &lastCopy
 		st.LastRunState = EvaluateRun(lastCopy, s, now)
+		// A run may be allowed to last longer than the interval. It held back
+		// the next start until it finished, so count from its finish.
+		if last.Started() && last.Finished() && !last.Late && last.FinishedAt.After(st.NextStartDueAt) {
+			st.NextStartDueAt = last.FinishedAt.Add(s.StartInterval + s.StartGrace)
+		}
 	}
 
+	status := st.LastRunState.Status
+	// The finish of a run from before monitoring started over may have been
+	// rejected while the job was removed.
+	abandoned := status == FinishOverdue && last.FirstSeenAt.Before(job.MonitoringSince)
+
 	switch {
-	case last != nil && st.LastRunState.Status == FinishOverdue:
+	case status == FinishOverdue && !abandoned:
 		st.State, st.Since = FinishOverdue, st.LastRunState.FinishDueAt
-	case now.After(st.NextStartDueAt):
+	case status != Running && now.After(st.NextStartDueAt):
 		st.State, st.Since = StartOverdue, st.NextStartDueAt
 	case last == nil:
 		st.State, st.Since = Pending, job.MonitoringSince
+	case abandoned:
+		st.State, st.Since = Pending, job.MonitoringSince
+		if due := st.LastRunState.FinishDueAt; due.After(st.Since) {
+			st.Since = due
+		}
 	default:
-		st.State = st.LastRunState.Status
+		st.State = status
 		if last.Finished() {
 			st.Since = last.FinishedAt
 		} else {

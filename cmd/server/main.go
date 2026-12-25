@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/kewldan/Wozniak/internal/api"
 	"github.com/kewldan/Wozniak/internal/checker"
@@ -25,8 +25,10 @@ import (
 )
 
 const (
-	startupTimeout  = 15 * time.Second
-	shutdownTimeout = 10 * time.Second
+	startupTimeout = 15 * time.Second
+	// Docker kills a container 10 s after SIGTERM. Requests get this long;
+	// an alert being sent may need up to 8 s (notify.Telegram.Run).
+	shutdownTimeout = 5 * time.Second
 	checkInterval   = 15 * time.Second
 )
 
@@ -42,15 +44,11 @@ func run() error {
 		return err
 	}
 
-	specs, err := config.LoadJobsFile(cfg.JobsFile)
+	file, err := config.LoadFile(cfg.JobsFile)
 	if err != nil {
 		return err
 	}
-
-	hosts, err := config.LoadHostsFile(cfg.JobsFile)
-	if err != nil {
-		return err
-	}
+	specs, hosts := file.Jobs, file.Hosts
 	if len(hosts) > 0 && cfg.AgentToken == "" {
 		return fmt.Errorf("%s lists %d hosts: set WOZNIAK_AGENT_TOKEN to poll their agents", cfg.JobsFile, len(hosts))
 	}
@@ -64,7 +62,7 @@ func run() error {
 	}
 	defer pool.Close()
 
-	if err := migrate(ctx, pool); err != nil {
+	if err := store.MigrateURL(ctx, cfg.DatabaseURL); err != nil {
 		return err
 	}
 
@@ -80,23 +78,23 @@ func run() error {
 	}
 	log.Printf("synced %d hosts, removed %d; polling agents every %s", len(hosts), removedHosts, cfg.AgentPoll)
 
+	// Take the port before the background work: a second server started by
+	// mistake must not send alerts.
+	listener, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	defer func() { _ = listener.Close() }()
+
 	queries := store.New(pool)
 	eventService := store.NewEventService(pool)
-	jobStatuses := queries.JobStatuses
+	var observe checker.Observer
 	telegramDone := make(chan struct{})
 	if cfg.TelegramToken == "" {
 		close(telegramDone)
 	} else {
 		eventService = eventService.WithNotifications()
-		jobStatuses = func(ctx context.Context, now time.Time) ([]store.JobStatus, error) {
-			statuses, err := queries.JobStatuses(ctx, now)
-			if err == nil {
-				if notifyErr := queries.ObserveNotifications(ctx, now, statuses); notifyErr != nil && ctx.Err() == nil {
-					log.Printf("queue telegram notifications: %v", notifyErr)
-				}
-			}
-			return statuses, err
-		}
+		observe = store.NewNotificationObserver(pool).Observe
 		go func() {
 			defer close(telegramDone)
 			notify.NewTelegram(cfg.TelegramToken, cfg.TelegramChat).Run(ctx, queries)
@@ -105,7 +103,7 @@ func run() error {
 	checkDone := make(chan struct{})
 	go func() {
 		defer close(checkDone)
-		checker.New(jobStatuses, checkInterval, checker.LogChange).Run(ctx)
+		checker.New(queries.JobStatuses, observe, checkInterval, checker.LogChange).Run(ctx)
 	}()
 	hostsDone := make(chan struct{})
 	go func() {
@@ -121,7 +119,6 @@ func run() error {
 	}()
 
 	srv := &http.Server{
-		Addr:              cfg.ListenAddr,
 		Handler:           api.New(pool, eventService, cfg.Token).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -129,36 +126,43 @@ func run() error {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	log.Printf("listening on %s", cfg.ListenAddr)
+	return serve(ctx, srv, listener, shutdownTimeout)
+}
+
+// serve runs srv until ctx is done, then lets the active requests finish
+// within timeout and cuts off the rest.
+func serve(ctx context.Context, srv *http.Server, listener net.Listener, timeout time.Duration) error {
 	serveErr := make(chan error, 1)
 	go func() {
-		serveErr <- srv.ListenAndServe()
+		serveErr <- srv.Serve(listener)
 	}()
-
-	log.Printf("listening on %s", cfg.ListenAddr)
 
 	select {
 	case err := <-serveErr:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("http server: %w", err)
-		}
-		return nil
+		return fmt.Errorf("http server: %w", err)
 	case <-ctx.Done():
 	}
 
 	log.Print("shutdown signal received")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown http server: %w", err)
+		// Closing the connections cancels their requests. Otherwise the pool
+		// would wait for the connections they hold.
+		return errors.Join(fmt.Errorf("shutdown http server: %w", err), srv.Close())
 	}
-
 	return nil
 }
 
 func openPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, databaseURL)
+	poolConfig, err := store.PoolConfig(databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse database URL: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
@@ -172,15 +176,4 @@ func openPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	}
 
 	return pool, nil
-}
-
-func migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	defer func() {
-		if err := sqlDB.Close(); err != nil {
-			log.Printf("close database/sql handle: %v", err)
-		}
-	}()
-
-	return store.Migrate(ctx, sqlDB)
 }

@@ -10,12 +10,12 @@ import (
 	"time"
 )
 
-const getHost = `-- name: GetHost :one
+const getActiveHost = `-- name: GetActiveHost :one
 SELECT name, state, state_since, last_checked_at, last_seen_at, agent_version, agent_started_at, last_error, removed_at FROM hosts WHERE name = $1 AND removed_at IS NULL
 `
 
-func (q *Queries) GetHost(ctx context.Context, name string) (Host, error) {
-	row := q.db.QueryRow(ctx, getHost, name)
+func (q *Queries) GetActiveHost(ctx context.Context, name string) (Host, error) {
+	row := q.db.QueryRow(ctx, getActiveHost, name)
 	var i Host
 	err := row.Scan(
 		&i.Name,

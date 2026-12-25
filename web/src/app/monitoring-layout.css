@@ -37,16 +37,9 @@
   .state:not([data-state$="overdue"]),
   .filters button,
   .toolbar-clock,
-  .sheet time,
   .sheet td:nth-child(4),
-  .history time,
-  .journal-row > span:nth-last-child(-n + 2),
-  .detail-grid td:first-child,
   .fields dd {
     white-space: nowrap;
-  }
-  .history :where(th, td) {
-    font-size: 13px;
   }
   .toolbar {
     background: var(--toolbar);
@@ -71,8 +64,7 @@
     color: var(--toolbar-muted-foreground);
   }
   .toolbar-clock,
-  .identifier,
-  .journal-row:not(.labels) > span:nth-last-child(-n + 2) {
+  .identifier {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
@@ -106,8 +98,7 @@
     transform: translateY(0);
   }
 
-  :where(.views, .state, .job-search, .fields a, .mobile-sort, .sheet button)
-    svg {
+  :where(.views, .state, .job-search, .fields a, .sheet button) svg {
     width: 18px;
     height: 18px;
     flex: none;
@@ -136,6 +127,11 @@
     outline: none;
   }
 
+  .job-search input::placeholder {
+    color: var(--muted-foreground);
+    opacity: 1;
+  }
+
   .journal {
     display: grid;
     grid-template-columns: minmax(0, 2.1fr) minmax(325px, 1fr);
@@ -155,17 +151,32 @@
   .machine-list:empty {
     display: none;
   }
+  /* Full row height, so the sticky details stop above the machines. */
+  .journal-side {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: stretch;
+    min-width: 0;
+  }
+  .journal-side:empty {
+    display: none;
+  }
   .journal aside {
     padding: clamp(16px, 2vw, 28px);
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: var(--radius-xl);
-    grid-column: 2;
-    grid-row: 1;
     font-size: 14px;
+    position: sticky;
+    top: 16px;
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
   }
   .open-run {
-    padding: 10px 24px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 24px;
     color: var(--primary-foreground);
     background: var(--primary);
     border-radius: 5px;
@@ -204,6 +215,9 @@
     font-size: 14px;
     font-weight: 650;
     flex-wrap: wrap;
+  }
+  .filters {
+    column-gap: 26px;
   }
   .filters button span {
     color: var(--muted-foreground);
@@ -262,8 +276,19 @@
   .journal-row small {
     display: none;
   }
-  .journal-row:not(.labels) > span:nth-last-child(-n + 2) {
-    font-size: 13px;
+  .journal-row:focus-visible {
+    outline-offset: -2px;
+  }
+  .journal-row > span {
+    font-variant-numeric: tabular-nums;
+  }
+  .run-result {
+    display: block;
+    margin-top: 2px;
+  }
+  .journal-list > aside {
+    grid-column: 1 / -1;
+    margin-block: 12px;
   }
   .labels,
   .hint,
@@ -279,9 +304,9 @@
     padding-block: 12px;
   }
   .journal-row:hover {
-    background: color-mix(in oklch, var(--muted) 55%, transparent);
+    background: color-mix(in oklab, var(--muted) 55%, transparent);
   }
-  .journal-row[aria-pressed="true"] {
+  .journal-row:is([aria-pressed="true"], [aria-expanded="true"]) {
     background: var(--muted);
   }
   .state {
@@ -319,7 +344,7 @@
   [data-state$="overdue"] {
     --issue-color: var(--warning);
   }
-  :is(.state, .deadline-note, .sheet small, .table-heading span)[data-state]:is(
+  :is(.state, .sheet small)[data-state]:is(
     [data-state="failed"],
     [data-state$="overdue"]
   ) {
@@ -328,15 +353,33 @@
   .late-mark {
     color: var(--warning);
   }
+  .deadline-label {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .deadline[data-passed] .deadline-label {
+    color: var(--warning);
+    font-weight: 600;
+  }
   :is(.journal-row, .sheet tr):is(
     [data-state="failed"],
     [data-state$="overdue"]
   ) {
     box-shadow: inset 2px 0
-      color-mix(in oklch, var(--issue-color) 45%, transparent);
+      color-mix(in oklab, var(--issue-color) 45%, transparent);
   }
-  .state[data-state="pending"] {
+  .state[data-state="pending"],
+  [data-stale] :is(.state, .deadline-label, .sheet small)[data-state],
+  [data-stale] .deadline[data-passed] .deadline-label {
     color: var(--muted-foreground);
+  }
+  /* Old data: the state may have changed, so its marker is hollow and still. */
+  [data-stale] .state::before {
+    background: none;
+    border: 1.5px solid currentColor;
+    animation: none;
   }
   .detail-heading,
   .fields > div,
@@ -363,7 +406,7 @@
   }
   .detail-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.8fr) minmax(390px, 1fr);
+    grid-template-columns: minmax(0, 1.4fr) minmax(460px, 1fr);
     gap: clamp(24px, 3vw, 48px);
     margin-top: 36px;
   }
@@ -383,8 +426,8 @@
   .journal aside .state {
     margin: 20px 0 7px;
   }
-  .journal aside a {
-    display: block;
+  .journal aside .fields ~ a {
+    display: flex;
     width: fit-content;
     margin-top: 16px;
   }
@@ -399,6 +442,7 @@
     align-items: baseline;
   }
   .fields dd {
+    white-space: normal;
     text-align: right;
     margin-left: auto;
     max-width: 100%;
@@ -421,10 +465,6 @@
     font-weight: 400;
   }
 
-  .registry > :first-child:not(:empty) {
-    margin-bottom: 16px;
-  }
-
   .table-heading {
     margin-bottom: 24px;
   }
@@ -434,16 +474,13 @@
   }
 
   .table-heading .job-search {
-    width: 270px;
-  }
-
-  .mobile-sort {
-    display: none;
+    width: 310px;
   }
 
   .sheet {
     --cell-padding: 9px;
     --toggle-width: 36px;
+    margin-top: 12px;
     padding: 0 18px;
   }
 
@@ -490,13 +527,6 @@
   .sheet tbody .state {
     line-height: 21px;
   }
-  .deadline-note {
-    white-space: nowrap;
-  }
-  .deadline-note::first-letter {
-    text-transform: uppercase;
-  }
-
   .sheet tbody tr {
     border-top: 1px solid var(--border);
     transition: background-color 150ms ease;
@@ -505,7 +535,7 @@
   .sheet tbody tr:hover,
   .sheet .selected,
   .sheet .extra {
-    background: color-mix(in oklch, var(--muted) 48%, transparent);
+    background: color-mix(in oklab, var(--muted) 48%, transparent);
   }
 
   .task-name {
@@ -536,10 +566,6 @@
   }
   .task-name button[aria-expanded="true"] svg {
     transform: rotate(90deg);
-  }
-
-  .sheet .problem .state {
-    font-weight: 600;
   }
 
   .sheet .state + small {
@@ -603,26 +629,246 @@
   ) {
     overflow-wrap: normal;
   }
+  .history table {
+    width: 100%;
+    font-size: 13px;
+    text-align: left;
+  }
+  .history thead {
+    color: var(--muted-foreground);
+    border-bottom: 1px solid var(--border);
+  }
+  .history :is(th, td) {
+    padding: 14px 8px;
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+  }
+  .history thead th {
+    padding-block: 10px;
+    font-weight: 500;
+  }
+  .history tbody :is(td, th) {
+    line-height: 24px;
+  }
+  .history tbody .state {
+    line-height: inherit;
+  }
   .history tbody tr {
     border-top: 1px solid var(--border);
   }
-  .history thead th,
-  .history tbody th,
-  .history td:nth-child(4),
-  .history td:nth-child(5) {
-    white-space: nowrap;
+  .history tbody tr:first-child {
+    border-top: 0;
+  }
+  .history tbody tr:hover {
+    background: color-mix(in oklab, var(--muted) 60%, transparent);
+  }
+  .history[aria-busy="true"] {
+    opacity: 0.55;
+    transition: opacity 150ms ease 100ms;
+  }
+  .export-history {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    text-align: right;
   }
 
-  .history table :is(td, th):first-child {
-    padding-left: 0;
+  .pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
   }
-  .history table :is(td, th):last-child {
-    padding-right: 0;
+  .pager .filter-select {
+    font-size: 13px;
   }
+  .pager-range {
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .pager-buttons {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .pager-buttons button {
+    height: 40px;
+    padding-inline: 14px;
+  }
+
+  .column-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .touch-target {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+
+  .hosts-summary {
+    min-height: 24px;
+  }
+  .hosts-summary[data-problem] {
+    color: var(--failure);
+    font-weight: 600;
+  }
+
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    font-size: 13px;
+  }
+  .filter-select {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 40px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding-left: 12px;
+  }
+  .filter-select:has(button:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  .filter-select > :not(button) {
+    flex: none;
+    color: var(--muted-foreground);
+  }
+  .filter-select button {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+    max-width: 260px;
+    min-height: 38px;
+    padding: 0 10px 0 8px;
+    font-weight: 600;
+    text-align: left;
+    outline: none;
+  }
+  .filter-sort {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+  }
+  .filter-direction {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    min-height: 40px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .filter-reset {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 8px;
+    color: var(--link);
+    font-weight: 600;
+  }
+  .filter-reset:hover {
+    text-decoration: underline;
+  }
+  .result-count {
+    margin-block: 10px;
+  }
+
+  .advice {
+    border-left: 3px solid var(--warning);
+    background: color-mix(in oklab, var(--warning) 8%, transparent);
+    border-radius: 0 6px 6px 0;
+    padding: 10px 14px;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .journal aside .advice {
+    margin-top: 14px;
+  }
+  .stale-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    border: 1px solid var(--warning);
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--warning) 12%, var(--card));
+    padding: 12px 16px;
+  }
+  .stale-banner > svg {
+    color: var(--warning);
+  }
+
+  .status-page {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    max-width: 640px;
+    margin-inline: auto;
+    padding: clamp(32px, 10vh, 112px) var(--dashboard-gutter);
+  }
+  :is(.journal, .registry, .run-page) .status-page {
+    margin: 0;
+    max-width: none;
+    padding: 24px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+  }
+  .status-code {
+    color: var(--muted-foreground);
+    font: 600 14px var(--font-mono);
+  }
+  .status-text {
+    color: var(--muted-foreground);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .status-text p + p {
+    margin-top: 8px;
+  }
+  .status-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin-top: 8px;
+  }
+  .status-actions button:not(.touch-target) {
+    min-height: 40px;
+    padding-inline: 16px;
+  }
+  .failed-swatch {
+    background: repeating-linear-gradient(
+      45deg,
+      var(--failure) 0 3px,
+      color-mix(in oklab, var(--failure) 45%, var(--card)) 3px 5px
+    );
+  }
+
   @media (width >= 64rem) {
-    .history td:last-child {
-      width: 22%;
-    }
     .sheet thead button {
       white-space: nowrap;
       font-size: 13px;
@@ -631,13 +877,10 @@
       font-size: 14px;
     }
     .sheet th:first-child {
-      width: 25%;
+      width: 26%;
     }
     .sheet th:nth-child(2) {
-      width: 23%;
-    }
-    .sheet th:nth-child(4) {
-      width: 12%;
+      width: 24%;
     }
   }
   @media (width < 1200px) {
@@ -669,6 +912,10 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .journal aside {
+      position: static;
+      max-height: none;
+    }
+    .journal-side {
       grid-column: auto;
       grid-row: auto;
     }
@@ -708,8 +955,80 @@
     .journal-row small {
       display: block;
       color: var(--muted-foreground);
-      font: 11px var(--font-sans);
+      font: 12px var(--font-sans);
       margin-bottom: 4px;
+    }
+    .filter-bar > * {
+      flex: 1 1 100%;
+    }
+    .filter-bar > .filter-reset {
+      flex: none;
+    }
+    .filter-select button {
+      max-width: none;
+    }
+    .filter-sort .filter-select {
+      flex: 1;
+    }
+    .status-page .open-run,
+    .touch-target {
+      min-height: 40px;
+    }
+    .export-history {
+      align-items: flex-start;
+      text-align: left;
+    }
+
+    /* A run becomes a compact card: result first, then paired values. */
+    .history :is(table, tbody) {
+      display: block;
+    }
+    .history thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .history tbody tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2px 16px;
+      padding: 10px 0;
+    }
+    .history tbody :is(th, td) {
+      padding: 0;
+    }
+    .history tbody td:nth-child(2) {
+      align-self: center;
+    }
+    .history tbody td:nth-child(n + 3):not(:last-child) {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 6px;
+    }
+    .history .column-label {
+      margin: 0;
+      line-height: inherit;
+    }
+    .history tbody td:last-child {
+      grid-column: 1 / -1;
+    }
+    .history [data-empty] {
+      display: none;
+    }
+    .pager .filter-select {
+      flex: none;
+      margin-left: auto;
+    }
+    .pager-buttons {
+      flex: 1 0 100%;
+      margin: 0;
+    }
+    .pager-buttons button {
+      flex: 1;
+      height: 44px;
+      padding-inline: 8px;
     }
     .filters {
       font-size: 12px;
@@ -738,49 +1057,6 @@
     .job-settings {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .mobile-sort,
-    .mobile-sort label {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .mobile-sort {
-      justify-content: space-between;
-      margin-bottom: 10px;
-      font-size: 13px;
-    }
-
-    .mobile-sort label {
-      flex: 1;
-      min-width: 0;
-      color: var(--muted-foreground);
-    }
-
-    .mobile-sort button {
-      min-height: 44px;
-      background: var(--card);
-      color: var(--foreground);
-      border-radius: 10px;
-      cursor: pointer;
-    }
-
-    .mobile-sort .mobile-sort-select {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex: 1;
-      min-width: 0;
-      padding: 0 10px;
-    }
-
-    .mobile-sort button {
-      display: grid;
-      flex: 0 0 44px;
-      place-items: center;
-    }
-
     .sheet {
       padding: 0 12px;
     }
@@ -803,9 +1079,6 @@
       text-align: left;
     }
 
-    .sheet tbody td:nth-child(5),
-    .sheet tbody td:nth-child(2),
-    .sheet tbody th,
     .sheet .extra td {
       grid-column: 1 / -1;
     }
@@ -815,7 +1088,27 @@
     }
   }
 
+  @media (width >= 48rem) and (width < 64rem) {
+    /* The run page has the finish time; the tablet table keeps the rest. */
+    .history :is(th, td):nth-child(3) {
+      display: none;
+    }
+  }
+  @media (width >= 48rem) {
+    .history .column-label {
+      display: none;
+    }
+  }
+  @media (width >= 64rem) {
+    .column-label {
+      display: none;
+    }
+  }
+
   @media (width < 36rem) {
+    .sheet tbody :is(th, td:nth-child(2)) {
+      grid-column: 1 / -1;
+    }
     .detail-grid table,
     .detail-grid tbody {
       display: block;
@@ -863,6 +1156,7 @@
       flex-wrap: wrap;
       gap: 4px;
       justify-content: space-between;
+      text-align: right;
     }
     .journal-row small {
       margin: 0;
@@ -889,7 +1183,6 @@
       font-size: 16px;
     }
 
-    .sheet tbody tr,
     .journal-row {
       grid-template-columns: minmax(0, 1fr);
     }

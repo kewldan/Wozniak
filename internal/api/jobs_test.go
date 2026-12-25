@@ -32,6 +32,18 @@ func (f *fakePanel) JobViews(ctx context.Context, now time.Time) ([]store.JobVie
 	return f.views, f.viewsErr
 }
 
+func (f *fakePanel) JobView(_ context.Context, id string, _ time.Time) (store.JobView, error) {
+	if f.viewsErr != nil {
+		return store.JobView{}, f.viewsErr
+	}
+	for _, view := range f.views {
+		if view.Status.Job.ID == id {
+			return view, nil
+		}
+	}
+	return store.JobView{}, store.ErrJobNotFound
+}
+
 func (f *fakePanel) PanelJob(ctx context.Context, id string) (store.Job, error) {
 	if f.jobErr != nil {
 		return store.Job{}, f.jobErr

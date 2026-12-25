@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -166,6 +167,16 @@ func TestParseJobsErrors(t *testing.T) {
 			want: "field max_duration not found",
 		},
 		{
+			name: "second document",
+			yaml: "jobs:\n  - id: a\n    start_interval: 5m\n    max_duration: 1m\n---\nhosts:\n  - {name: vm-01, address: 'a:1'}\n",
+			want: "single YAML document",
+		},
+		{
+			name: "broken second document",
+			yaml: "jobs:\n  - id: a\n    start_interval: 5m\n    max_duration: 1m\n---\n[\n",
+			want: "parse yaml",
+		},
+		{
 			name: "zero interval",
 			yaml: "jobs:\n  - id: a\n    start_interval: 0s\n    max_duration: 1m\n",
 			want: "positive",
@@ -185,22 +196,44 @@ func TestParseJobsErrors(t *testing.T) {
 	}
 }
 
-func TestLoadJobsFileMissing(t *testing.T) {
+func TestLoadFileMissing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "jobs.yaml")
 
-	if _, err := LoadJobsFile(path); err == nil {
-		t.Fatal("LoadJobsFile() error = nil for a missing file")
+	if _, err := LoadFile(path); err == nil {
+		t.Fatal("LoadFile() error = nil for a missing file")
 	}
 }
 
-func TestLoadJobsFileExample(t *testing.T) {
+func TestLoadFileExample(t *testing.T) {
 	path := filepath.Join("..", "..", "config", "jobs.example.yaml")
 
-	specs, err := LoadJobsFile(path)
+	file, err := LoadFile(path)
 	if err != nil {
-		t.Fatalf("LoadJobsFile(%q) error = %v", path, err)
+		t.Fatalf("LoadFile(%q) error = %v", path, err)
 	}
-	if len(specs) == 0 {
-		t.Fatalf("LoadJobsFile(%q) returned no jobs", path)
+	if len(file.Jobs) == 0 {
+		t.Fatalf("LoadFile(%q) returned no jobs", path)
+	}
+}
+
+func TestLoadFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.yaml")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const jobs = "---\njobs:\n  - {id: a, start_interval: 5m, max_duration: 1m}\n"
+	write(jobs + "hosts:\n  - {name: vm-01, address: 'a:1'}\n")
+	file, err := LoadFile(path)
+	if err != nil || len(file.Jobs) != 1 || len(file.Hosts) != 1 {
+		t.Fatalf("LoadFile() = %+v, %v", file, err)
+	}
+
+	write(jobs + "hosts:\n  - {name: vm-01}\n")
+	if _, err := LoadFile(path); err == nil || !strings.Contains(err.Error(), "hosts[0]") || !strings.Contains(err.Error(), path) {
+		t.Errorf("LoadFile() error = %v, want the path and the bad host", err)
 	}
 }

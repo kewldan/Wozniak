@@ -67,7 +67,7 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 
 	getJob := queries.GetJob
 	if s.notifications {
-		// Serialize observations of fast successive runs for the same job.
+		// Serialize alert decisions for the same job, here and in NotificationObserver.
 		getJob = queries.GetJobForNotification
 	}
 	job, err := getJob(ctx, in.JobID)
@@ -98,14 +98,14 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 		return EventReceipt{}, fmt.Errorf("lock run %s: %w", in.RunID, err)
 	}
 
-	row, applied, err := applyEvent(existing, in, settingsFromJob(job), receivedAt)
+	row, applied, err := applyEvent(existing, in, job.Settings(), receivedAt)
 	if err != nil {
 		return EventReceipt{}, err
 	}
 
 	if applied {
 		if found {
-			_, err = queries.UpdateRun(ctx, UpdateRunParams{
+			err = queries.UpdateRun(ctx, UpdateRunParams{
 				RunID:              row.RunID,
 				StartReceivedAt:    row.StartReceivedAt,
 				StartOccurredAt:    row.StartOccurredAt,
@@ -120,7 +120,7 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 				Late:               row.Late,
 			})
 		} else {
-			_, err = queries.InsertRun(ctx, InsertRunParams(row))
+			err = queries.InsertRun(ctx, InsertRunParams(row))
 		}
 		if err != nil {
 			return EventReceipt{}, fmt.Errorf("save run %s: %w", in.RunID, err)
@@ -133,18 +133,18 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 	}
 
 	if applied && s.notifications {
-		if err := observeEventNotification(ctx, tx, job); err != nil {
+		if err := observeEvent(ctx, tx, job, row, in.Type); err != nil {
 			log.Printf("queue telegram notification for %s: %v", job.ID, err)
 		}
 	}
 
-	if _, err := queries.InsertEvent(ctx, InsertEventParams{
+	if err := queries.InsertEvent(ctx, InsertEventParams{
 		ReceivedAt: receivedAt,
 		RunID:      in.RunID,
 		JobID:      in.JobID,
 		Type:       in.Type,
 		Duplicate:  !applied,
-		Payload:    in.Payload,
+		Payload:    eventPayload(in.Payload),
 	}); err != nil {
 		return EventReceipt{}, fmt.Errorf("insert event: %w", err)
 	}
@@ -167,28 +167,15 @@ func (s *EventService) RecordEvent(ctx context.Context, in EventInput) (EventRec
 
 // A PostgreSQL statement error aborts its transaction. Use a savepoint so
 // accepting the run and its event does not depend on the Telegram outbox.
-func observeEventNotification(ctx context.Context, tx pgx.Tx, job Job) error {
-	savepoint, err := tx.Begin(ctx)
-	if err != nil {
-		return err
+func observeEvent(ctx context.Context, tx pgx.Tx, job Job, row Run, eventType string) error {
+	var finished *monitor.Run
+	if eventType == "finish" {
+		run := row.Monitor()
+		finished = &run
 	}
-	defer func() { _ = savepoint.Rollback(ctx) }()
-
-	at := time.Now().UTC()
-	q := New(savepoint)
-	runs, err := q.ListStateRunsForJob(ctx, job.ID)
-	if err != nil {
-		return err
-	}
-	recent := make([]monitor.Run, 0, len(runs))
-	for _, run := range runs {
-		recent = append(recent, run.Monitor())
-	}
-	status := JobStatus{Job: job, State: monitor.Evaluate(job.Monitor(), recent, at)}
-	if err := q.ObserveNotifications(ctx, at, []JobStatus{status}); err != nil {
-		return err
-	}
-	return savepoint.Commit(ctx)
+	return pgx.BeginFunc(ctx, tx, func(savepoint pgx.Tx) error {
+		return New(savepoint).observe(ctx, job, finished)
+	})
 }
 
 func firstReceivedAt(row Run, eventType string, fallback time.Time) time.Time {
@@ -207,20 +194,7 @@ func applyEvent(existing Run, in EventInput, settings monitor.Settings, received
 		row = Run{RunID: in.RunID, JobID: in.JobID}
 	}
 
-	run := monitor.Run{
-		ID:          in.RunID,
-		FirstSeenAt: row.FirstSeenAt,
-		Late:        row.Late,
-	}
-	if row.StartReceivedAt != nil {
-		run.StartedAt = *row.StartReceivedAt
-	}
-	if row.FinishReceivedAt != nil {
-		run.FinishedAt = *row.FinishReceivedAt
-	}
-	if row.ExitCode != nil {
-		run.ExitCode = int(*row.ExitCode)
-	}
+	run := row.Monitor()
 
 	var applied bool
 
@@ -259,13 +233,4 @@ func applyEvent(existing Run, in EventInput, settings monitor.Settings, received
 	}
 
 	return row, true, nil
-}
-
-func settingsFromJob(job Job) monitor.Settings {
-	return monitor.Settings{
-		StartInterval: time.Duration(job.StartIntervalSeconds) * time.Second,
-		MaxDuration:   time.Duration(job.MaxDurationSeconds) * time.Second,
-		StartGrace:    time.Duration(job.StartGraceSeconds) * time.Second,
-		FinishGrace:   time.Duration(job.FinishGraceSeconds) * time.Second,
-	}
 }

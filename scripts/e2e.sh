@@ -26,7 +26,7 @@ to poll. Removes the project and its volume at the end.
 
 Needs Docker with Compose, curl, python3, and Go or Docker to build jobrun
 (or JOBRUN_BIN). E2E_PORT and E2E_AGENT_PORT change the ports, E2E_KEEP=1
-keeps the stack.
+keeps the stack and its settings until the next run.
 USAGE
 }
 
@@ -155,9 +155,13 @@ stop_agent() {
 cleanup() {
   stop_agent
   if [[ -n "$tmp" ]]; then
-    if [[ "${E2E_KEEP:-}" != 1 ]]; then
-      compose down -v --rmi local --remove-orphans >/dev/null 2>&1 || true
+    if [[ "${E2E_KEEP:-}" == 1 ]]; then
+      # The containers mount this directory, and compose needs its env file.
+      printf '\nkept %s with settings in %s\nremove: docker compose -p %s down -v && rm -rf %s\n' \
+        "$project" "$tmp" "$project" "$tmp"
+      return
     fi
+    compose down -v --rmi local --remove-orphans >/dev/null 2>&1 || true
     rm -rf "$tmp"
   fi
 }
@@ -222,7 +226,7 @@ scenario_timer_run() {
 scenario_offline() {
   log "server stops during a run -> jobrun reports delivery error, keeps exit code"
   local errors="$tmp/offline.err" code=0
-  "$jobrun" e2e-offline -- sh -c 'sleep 4; exit 7' 2>"$errors" &
+  WOZNIAK_FINISH_BUDGET=5s "$jobrun" e2e-offline -- sh -c 'sleep 4; exit 7' 2>"$errors" &
   local pid=$!
   wait_for "e2e-offline running" 3 job_state_is e2e-offline running || true
   compose stop server >/dev/null 2>&1
@@ -320,6 +324,8 @@ main() {
   prepare
   build_jobrun
   log "starting $project on 127.0.0.1:$port"
+  # A kept stack has a database with another password.
+  compose down -v --remove-orphans >/dev/null 2>&1 || true
   if ! compose up -d --build --wait db server >"$tmp/compose.log" 2>&1; then
     cat "$tmp/compose.log" >&2
     exit 1

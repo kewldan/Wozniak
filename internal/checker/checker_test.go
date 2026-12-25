@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -68,7 +69,7 @@ func TestCheckReportsOnlyTransitions(t *testing.T) {
 	var rec recorder
 	c := New(func(context.Context, time.Time) ([]store.JobStatus, error) {
 		return rounds[round], nil
-	}, time.Minute, rec.add)
+	}, nil, time.Minute, rec.add)
 
 	for round = range rounds {
 		if err := c.Check(context.Background()); err != nil {
@@ -88,7 +89,7 @@ func TestCheckPassesNowAndErrors(t *testing.T) {
 	c := New(func(_ context.Context, n time.Time) ([]store.JobStatus, error) {
 		gotNow = n
 		return nil, boom
-	}, time.Minute, func(Change) { t.Error("unexpected change") })
+	}, nil, time.Minute, func(Change) { t.Error("unexpected change") })
 	c.now = func() time.Time { return now }
 
 	if err := c.Check(context.Background()); !errors.Is(err, boom) {
@@ -112,7 +113,7 @@ func TestRunChecksImmediatelyAndOnEveryTick(t *testing.T) {
 				return nil, errors.New("database is down")
 			}
 			return nil, nil
-		}, 15*time.Second, func(Change) {})
+		}, nil, 15*time.Second, func(Change) {})
 
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
@@ -159,5 +160,55 @@ func TestLogChange(t *testing.T) {
 		"job a: pending -> start_overdue since 2026-12-02T10:00:00Z\n"
 	if got := buf.String(); got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestCheckObservesAfterReporting(t *testing.T) {
+	want := []store.JobStatus{status("a", monitor.Failed, time.Now())}
+	boom := errors.New("boom")
+	var observed []store.JobStatus
+	var rec recorder
+	c := New(func(context.Context, time.Time) ([]store.JobStatus, error) { return want, nil },
+		func(_ context.Context, statuses []store.JobStatus) error {
+			observed = statuses
+			return boom
+		}, time.Minute, rec.add)
+
+	if err := c.Check(t.Context()); !errors.Is(err, boom) {
+		t.Fatalf("Check() = %v, want the observer error", err)
+	}
+	if !reflect.DeepEqual(observed, want) || len(rec.take()) != 1 {
+		t.Errorf("observed = %+v; want the states observed and the change reported", observed)
+	}
+}
+
+func TestRunSurvivesAStuckQuery(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		c := New(func(ctx context.Context, _ time.Time) ([]store.JobStatus, error) {
+			if calls++; calls == 2 {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return nil, nil
+		}, nil, 15*time.Second, func(Change) {})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			c.Run(ctx)
+		}()
+		time.Sleep(time.Minute + time.Second)
+		cancel()
+		<-done
+		if calls < 4 {
+			t.Errorf("checks in a minute = %d, want them to go on after the stuck one", calls)
+		}
+	})
+	if !strings.Contains(logs.String(), "gave up after 15s") {
+		t.Errorf("log = %q, want the timeout reported", logs.String())
 	}
 }

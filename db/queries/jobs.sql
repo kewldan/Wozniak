@@ -1,4 +1,4 @@
--- name: UpsertJob :one
+-- name: UpsertJob :exec
 -- A job that comes back after removal starts monitoring over.
 INSERT INTO jobs (
   id, name, start_interval_seconds, max_duration_seconds,
@@ -14,8 +14,7 @@ ON CONFLICT (id) DO UPDATE SET
     WHEN jobs.removed_at IS NULL THEN jobs.monitoring_since
     ELSE excluded.monitoring_since
   END,
-  removed_at = NULL
-RETURNING *;
+  removed_at = NULL;
 
 -- name: RemoveJobsExcept :execrows
 UPDATE jobs SET removed_at = sqlc.arg(removed_at)
@@ -36,3 +35,12 @@ FROM runs
 WHERE finish_received_at >= sqlc.arg(range_from)::timestamptz
   AND finish_received_at < sqlc.arg(range_to)::timestamptz
 GROUP BY job_id;
+
+-- name: JobWeeklySuccessRate :many
+-- No row when the job has no finished runs in the range.
+SELECT (100.0 * count(*) FILTER (WHERE exit_code = 0) / count(*))::double precision AS percent
+FROM runs
+WHERE job_id = sqlc.arg(job_id)
+  AND finish_received_at >= sqlc.arg(range_from)::timestamptz
+  AND finish_received_at < sqlc.arg(range_to)::timestamptz
+HAVING count(*) > 0;

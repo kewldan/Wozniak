@@ -1,30 +1,29 @@
 "use client";
 
 import { Line, LineChart, XAxis } from "recharts";
+import { chartTooltip } from "@/components/chart-tooltip";
 import { useTimePreferences } from "@/components/display-settings";
 import { Skeleton } from "@/components/loading-skeleton";
 import { Timestamp } from "@/components/timestamp";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { useHostMetrics } from "@/lib/api-hooks";
 import type { components } from "@/lib/api-types";
-import { formatTimestamp } from "@/lib/format-monitoring";
+import { formatListTime } from "@/lib/format-monitoring";
+import { useServerNow } from "@/lib/server-clock";
 import { useInitialAnimation } from "@/lib/use-motion";
 
 type Metrics = components["schemas"]["HostMetrics"];
 type Metric = components["schemas"]["HostMetricPoint"]["metric"];
 const gib = 1024 ** 3;
 const hour = 60 * 60 * 1000;
+const sparklineHeight = 56;
 const number = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 
 function format(value: number | undefined, unit = "") {
   return value === undefined ? "—" : number.format(value) + unit;
 }
 
-export function HostMetrics({ name, now }: { name: string; now: string }) {
+export function HostMetrics({ name }: { name: string }) {
   const { data, error } = useHostMetrics(name);
   if (!data && !error) {
     return (
@@ -68,7 +67,7 @@ export function HostMetrics({ name, now }: { name: string; now: string }) {
     <div className="motion-enter space-y-2 border-t pt-3">
       <p className="text-muted-foreground text-xs">
         {error || data.stale ? "Устаревшие метрики" : "Актуальные замеры"} ·{" "}
-        <Timestamp value={latest} now={now} />
+        <Timestamp value={latest} variant="age" />
       </p>
       {uptime !== undefined && (
         <p className="text-sm">Аптайм {format(uptime / 3600, " ч")}</p>
@@ -76,7 +75,6 @@ export function HostMetrics({ name, now }: { name: string; now: string }) {
       {current("load1") !== undefined && (
         <Series
           data={data}
-          now={now}
           title="Нагрузка (1 / 5 / 15 мин)"
           chartLabel="Нагрузка за 1 мин"
           metric="load1"
@@ -89,7 +87,6 @@ export function HostMetrics({ name, now }: { name: string; now: string }) {
       {current("memory_available_bytes") !== undefined && (
         <Series
           data={data}
-          now={now}
           title="Свободно памяти"
           metric="memory_available_bytes"
           bytes
@@ -104,7 +101,6 @@ export function HostMetrics({ name, now }: { name: string; now: string }) {
         <Series
           key={mount}
           data={data}
-          now={now}
           title={`Свободно на ${mount}`}
           metric="disk_available_bytes"
           mount={mount}
@@ -122,7 +118,6 @@ export function HostMetrics({ name, now }: { name: string; now: string }) {
 
 function Series({
   data,
-  now,
   title,
   chartLabel = title,
   metric,
@@ -131,7 +126,6 @@ function Series({
   children,
 }: {
   data: Metrics;
-  now: string;
   title: string;
   chartLabel?: string;
   metric: Metric;
@@ -139,14 +133,15 @@ function Series({
   bytes?: boolean;
   children: string;
 }) {
-  const preferences = useTimePreferences();
+  const { timeZone } = useTimePreferences();
+  const now = useServerNow();
   const animate = useInitialAnimation(600);
   const values = new Map(
     data.items
       .filter((point) => point.metric === metric && point.mount === mount)
       .map((point) => [Date.parse(point.at), point.value / (bytes ? gib : 1)]),
   );
-  const points = [];
+  const points: { at: number; value: number | null }[] = [];
   if (values.size > 0) {
     for (let at = Date.parse(data.from); at < Date.parse(data.to); at += hour) {
       points.push({ at, value: values.get(at) ?? null });
@@ -166,47 +161,23 @@ function Series({
         >
           <LineChart
             data={points}
-            title={`${chartLabel} · последние 24 часа`}
+            aria-label={`${chartLabel}, последние 24 часа`}
             margin={{ top: 5, right: 4, bottom: 3, left: 4 }}
           >
             <XAxis dataKey="at" hide />
             <ChartTooltip
-              isAnimationActive={false}
-              content={
-                <ChartTooltipContent
-                  labelFormatter={(_label, payload) => {
-                    const point = payload?.[0]?.payload as
-                      | { at: number }
-                      | undefined;
-                    if (!point) return "";
-                    const value = new Date(point.at).toISOString();
-                    const { text, alternate } = formatTimestamp(
-                      value,
-                      now,
-                      preferences,
-                    );
-                    return `${text} · ${alternate}`;
-                  }}
-                  formatter={(value, name) => (
-                    <>
-                      <div
-                        className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                        style={{ backgroundColor: "var(--primary)" }}
-                      />
-                      <div className="flex flex-1 items-center justify-between leading-none">
-                        <span className="text-muted-foreground">
-                          {String(name)}
-                        </span>
-                        <span className="text-foreground font-mono font-medium tabular-nums">
-                          {typeof value === "number"
-                            ? format(value, bytes ? " ГиБ" : "")
-                            : "—"}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                />
-              }
+              {...chartTooltip<{ at: number; value: number | null }>(
+                sparklineHeight,
+                ({ at, value }) => ({
+                  label: formatListTime(
+                    new Date(at).toISOString(),
+                    now,
+                    timeZone,
+                  ),
+                  value: format(value ?? undefined, bytes ? " ГиБ" : ""),
+                }),
+              )}
+              cursor={{ stroke: "var(--border)" }}
             />
             <Line
               dataKey="value"
@@ -214,6 +185,7 @@ function Series({
               stroke="var(--primary)"
               strokeWidth={2}
               dot={{ r: 1.5, fill: "var(--primary)", strokeWidth: 0 }}
+              activeDot={{ r: 4, stroke: "var(--card)", strokeWidth: 2 }}
               connectNulls={false}
               isAnimationActive={animate}
               animationDuration={450}

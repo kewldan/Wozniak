@@ -9,19 +9,7 @@
   --font-mono: "IBM Plex Mono", monospace;
   --font-heading: var(--font-sans);
   --font-sans: "Manrope Variable", Arial, sans-serif;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -71,7 +59,6 @@
   --border: oklch(0.887 0.012 176);
   --input: oklch(0.769 0.008 286.24);
   --ring: var(--link);
-  --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.5 0.14 263);
   --warning: oklch(0.5 0.115 60);
   --failure: oklch(0.49 0.127 25);
@@ -82,18 +69,7 @@
   --toolbar-link-active: var(--foreground);
   --toolbar-accent: var(--muted);
   --toolbar-border: var(--border);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.9415 0.0067 286.27);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.8895 0.0054 286.29);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
 }
 
 .dark {
@@ -117,7 +93,6 @@
   --border: oklch(0.37 0.023 194);
   --input: oklch(0.48 0.0084 285.99);
   --ring: var(--link);
-  --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.78 0.115 262);
   --warning: oklch(0.805 0.13 75);
   --failure: oklch(0.78 0.093 23);
@@ -128,22 +103,11 @@
   --toolbar-link-active: oklch(1 0 0);
   --toolbar-accent: oklch(1 0 0 / 0.1);
   --toolbar-border: transparent;
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.2653 0.0037 286.15);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.3771 0.0084 285.99);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground;
@@ -154,6 +118,10 @@
     [data-disabled]
   ) {
     cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   html {
     @apply font-sans;
@@ -206,10 +174,10 @@
 @keyframes status-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 color-mix(in oklch, currentColor 50%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 50%, transparent);
   }
   50% {
-    box-shadow: 0 0 0 4px color-mix(in oklch, currentColor 0%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in oklab, currentColor 0%, transparent);
   }
 }
 
@@ -249,7 +217,7 @@
   background: linear-gradient(
     90deg,
     var(--muted) 0%,
-    color-mix(in oklch, var(--muted) 88%, var(--foreground) 12%) 50%,
+    color-mix(in oklab, var(--muted) 88%, var(--foreground) 12%) 50%,
     var(--muted) 100%
   );
   background-size: 200% 100%;
@@ -264,6 +232,9 @@
   .motion-enter,
   .motion-fade,
   .motion-row,
+  .journal,
+  .registry,
+  .run-page,
   .copy-feedback-icon,
   .state-label,
   .state[data-state="running"]::before {
@@ -276,6 +247,7 @@
   .filters-indicator,
   .views a,
   .open-run,
+  .open-run:hover,
   .filters button,
   .journal-row,
   .state,
@@ -284,37 +256,5 @@
   .sheet tbody tr,
   .task-name button svg {
     transition: none;
-  }
-}
-
-@media (width < 64rem) {
-  .responsive-table,
-  .responsive-table tbody {
-    display: block;
-    min-width: 0;
-  }
-
-  .responsive-table tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.75rem 1rem;
-    padding: 1rem 0;
-  }
-
-  .responsive-table tbody :is(th, td) {
-    min-width: 0;
-    width: auto;
-    padding: 0;
-    white-space: normal;
-  }
-
-  .responsive-table tbody [data-full-width] {
-    overflow-wrap: anywhere;
-  }
-
-  .responsive-table
-    tbody
-    :is(th, [data-full-width], td:nth-child(2), td:nth-child(3)) {
-    grid-column: 1 / -1;
   }
 }

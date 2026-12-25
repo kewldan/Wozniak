@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Every commit on main gets a full run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   go:
@@ -33,7 +34,7 @@ jobs:
     env:
       WOZNIAK_TEST_DATABASE_URL: postgres://wozniak:wozniak@localhost:5432/wozniak?sslmode=disable
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The PR merge commit and its parents include the exact base SHA.
           fetch-depth: 2
@@ -42,7 +43,7 @@ jobs:
       - name: Check migration history
         if: github.event_name == 'pull_request'
         run: python3 scripts/check_migrations.py "${{ github.event.pull_request.base.sha }}"
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - run: go vet ./...
@@ -50,7 +51,7 @@ jobs:
       - name: Verify migrations on TimescaleDB (up, down to zero, up)
         run: go test -race -count=1 -v -run '^TestMigrationRoundTrip$' ./internal/store
       - run: go test -race ./...
-      - uses: golangci/golangci-lint-action@v10.0.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0
 
@@ -61,18 +62,124 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: oven-sh/setup-bun@v2.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: web/package.json
       - run: bun install --frozen-lockfile
       - run: bun run lint
+      - run: bun run test
       - run: bun --bun run build
+
+  docs:
+    name: Documentation site
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: site/package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+
+  cross-build:
+    name: jobrun for ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: linux, goarch: arm }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: darwin, goarch: amd64 }
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./cmd/jobrun ./internal/hostmetrics
+      - run: go build -o /dev/null ./cmd/jobrun
+
+  contract:
+    name: Specs, generated code and scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: web/package.json
+      - run: make api-lint
+      - name: Generated code matches the specs and queries
+        run: |
+          make generate
+          (cd web && bunx openapi-typescript@7.13.0 ../api/openapi.yaml -o src/lib/api-types.ts)
+          git diff --exit-code
+      - run: make shell-lint
+      - run: make shell-test
 
   images:
     name: Docker images
     runs-on: ubuntu-24.04
     needs: [go, web]
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose --env-file .env.example build
+
+  stack:
+    name: Quick start and end-to-end scenario
+    runs-on: ubuntu-24.04
+    needs: [go, web]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the server and the panel (quick start, step 2)
+        run: |
+          cp config/jobs.example.yaml config/jobs.yaml
+          (umask 077; cat > .env <<EOF
+          POSTGRES_USER=wozniak
+          POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          POSTGRES_DB=wozniak
+          WOZNIAK_HTTP_PORT=8080
+          WOZNIAK_TOKEN=$(openssl rand -hex 32)
+          NEXT_PUBLIC_API_MODE=real
+          EOF
+          )
+          docker compose up -d --build --wait
+          curl -fsS http://localhost:8080/api/v1/health | grep '"status":"ok"'
+          curl -fsS -o /dev/null http://localhost:8080/api/docs
+          curl -fsSI http://localhost:8080/ | grep -i '^x-content-type-options: nosniff'
+      - name: Install the demo jobs and run one (quick start, steps 3 and 4)
+        run: |
+          sudo WOZNIAK_URL=http://localhost:8080 deploy/install.sh --env-file .env
+          sudo systemctl start jobrun@demo-success.service
+          curl -fsS http://localhost:8080/api/v1/jobs/demo-success | grep '"state":"succeeded"'
+      - name: Stop a running job
+        run: |
+          sudo systemctl start --no-block jobrun@demo-slow.service
+          sleep 5
+          sudo systemctl stop jobrun@demo-slow.service
+          curl -fsS http://localhost:8080/api/v1/jobs/demo-slow | grep '"exit_code":143'
+      - name: Logs
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail 100
+          sudo journalctl -u 'jobrun@*' --no-pager -n 100
+      - name: Remove the stack
+        if: always()
+        run: |
+          sudo systemctl stop 'jobrun@*.timer'
+          docker compose down -v
+      - run: scripts/e2e.sh

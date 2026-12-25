@@ -1,25 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatTimestamp } from "./format-monitoring";
-import { deadline, issue, orderJobs } from "./job-view";
-import { mockJobs } from "./mocks";
+import { type Host, viewHosts } from "./host-view";
+import {
+  advice,
+  deadline,
+  deadlinePassed,
+  filterJobs,
+  hasOldRun,
+  hostNames,
+  issue,
+  type Job,
+  orderJobs,
+  stateLabel,
+} from "./job-view";
+import { mockHosts, mockJobs } from "./mocks";
 
 const { items } = mockJobs;
+const any = { query: "", state: null, host: null };
+const ids = (jobs: Job[]) => jobs.map((job) => job.id);
 function job(id: string) {
   const value = items.find((j) => j.id === id);
   assert.ok(value);
   return value;
 }
+
 test("unfinished runs show the finish deadline even if the next start is also overdue", () => {
   const j = job("snapshot-upload");
   assert.equal(deadline(j).at, j.last_run?.finish_due_at);
 });
+
 test("completed and pending jobs use the start deadline", () => {
   for (const id of ["report-export", "daily-summary", "nightly-backup"]) {
     const j = job(id);
     assert.equal(deadline(j).at, j.next_start_due_at);
   }
 });
+
 test("default order puts problems first without mutating the API response", () => {
   const copy = [...items];
   assert.deepEqual(orderJobs(items).map(issue), [
@@ -32,42 +48,113 @@ test("default order puts problems first without mutating the API response", () =
   ]);
   assert.deepEqual(items, copy);
 });
-test("unknown durations stay last in either sort direction", () => {
-  for (const descending of [false, true]) {
-    const sorted = orderJobs(items, 3, descending);
-    assert.equal(sorted.at(-1)?.last_run?.duration_ms ?? null, null);
-    assert.ok(sorted[0].last_run?.duration_ms);
+
+test("missing values stay last in either sort direction", () => {
+  for (const desc of [false, true]) {
+    const byDuration = orderJobs(items, "duration", desc);
+    assert.equal(byDuration.at(-1)?.last_run?.duration_ms ?? null, null);
+    assert.ok(byDuration[0].last_run?.duration_ms);
+    const bySuccess = orderJobs(items, "success", desc);
+    assert.equal(bySuccess.at(-1)?.weekly_success_percent, undefined);
+    assert.notEqual(bySuccess[0].weekly_success_percent, undefined);
   }
 });
 
-test("timestamps switch to absolute UTC at 24 hours, regardless of calendar day", () => {
-  const now = "2026-11-21T00:00:00Z";
-  assert.deepEqual(formatTimestamp("2026-11-20T00:00:01Z", now), {
-    text: "23 часа назад",
-    alternate: "20 нояб. 2026 г., 00:00:01 UTC",
-  });
-  assert.deepEqual(formatTimestamp("2026-11-20T00:00:00Z", now), {
-    text: "20 нояб. 2026 г., 00:00:00 UTC",
-    alternate: "1 день назад",
-  });
-  assert.equal(
-    formatTimestamp("2026-11-21T00:03:00Z", now).text,
-    "через 3 минуты",
-  );
-  assert.equal(
-    formatTimestamp("2026-11-22T00:00:00Z", now).alternate,
-    "через 1 день",
-  );
+test("an unknown state is shown right after the problems", () => {
+  const strange = {
+    ...job("cache-refresh"),
+    state: "paused",
+  } as unknown as Job;
+  assert.equal(stateLabel("paused"), "Неизвестно");
+  assert.equal(stateLabel("toString"), "Неизвестно");
+  assert.equal(issue(strange), false);
+  const sorted = orderJobs([...items, strange]);
+  assert.equal(sorted.indexOf(strange), items.filter(issue).length);
+  assert.equal(filterJobs([strange], { ...any, query: "кеша" }).length, 1);
+  assert.equal(advice("paused", { jobId: "x" }), null);
 });
 
-test("absolute mode uses the selected time zone and its daylight-saving offset", () => {
-  const preferences = {
-    mode: "absolute",
-    timeZone: "America/New_York",
-  } as const;
-  const now = "2026-07-01T04:05:00Z";
-  const value = "2026-07-01T03:59:00Z";
-  const formatted = formatTimestamp(value, now, preferences);
-  assert.match(formatted.text, /^30 июн.*23:59:00 UTC-4$/);
-  assert.equal(formatted.alternate, "6 минут назад");
+test("search covers names, ids, machines, messages and state wording", () => {
+  const search = (query: string) => ids(filterJobs(items, { ...any, query }));
+  assert.deepEqual(search("отчетов"), ["report-export"]);
+  assert.deepEqual(search("DATA-sync"), ["data-sync"]);
+  assert.deepEqual(search("не удалось записать"), ["report-export"]);
+  assert.deepEqual(search("ожидает"), ["daily-summary"]);
+  assert.deepEqual(search("просрочен финиш"), ["snapshot-upload"]);
+  assert.equal(search("vm-01").length, 4);
+  assert.deepEqual(search("код 2"), ["data-sync"]);
+  assert.deepEqual(search("нет такого"), []);
+});
+
+test("state and machine filters combine", () => {
+  assert.equal(
+    filterJobs(items, { ...any, state: "problems" }).length,
+    items.filter(issue).length,
+  );
+  assert.deepEqual(ids(filterJobs(items, { ...any, state: "failed" })), [
+    "data-sync",
+  ]);
+  assert.deepEqual(
+    ids(filterJobs(items, { query: "", state: "problems", host: "vm-01" })),
+    ["report-export", "snapshot-upload"],
+  );
+  assert.deepEqual(hostNames(items), ["vm-01"]);
+});
+
+test("machines show problems first, or sort by name", () => {
+  const names = (hosts: Host[]) => hosts.map((host) => host.name);
+  const hosts = [
+    ...mockHosts.items,
+    {
+      ...mockHosts.items[0],
+      name: "vm-10",
+      state: "sleeping" as Host["state"],
+    },
+  ];
+  assert.deepEqual(names(viewHosts(hosts, { state: null, sort: "state" })), [
+    "vm-03",
+    "vm-02",
+    "vm-10",
+    "vm-01",
+  ]);
+  assert.deepEqual(names(viewHosts(hosts, { state: null, sort: "name" })), [
+    "vm-01",
+    "vm-02",
+    "vm-03",
+    "vm-10",
+  ]);
+  assert.equal(viewHosts(hosts, { state: "problems", sort: "name" }).length, 2);
+});
+
+test("a returned job is pending, whatever its old run looks like", () => {
+  const old = job("snapshot-upload").last_run;
+  const returned: Job = { ...job("daily-summary"), last_run: old };
+  assert.equal(old?.status, "finish_overdue");
+  assert.equal(hasOldRun(returned), true);
+  assert.equal(hasOldRun(job("daily-summary")), false);
+  assert.equal(issue(returned), false);
+  assert.deepEqual(deadline(returned), {
+    label: "старт",
+    at: returned.next_start_due_at,
+  });
+  assert.equal(advice(returned.state, { jobId: returned.id }), null);
+  assert.equal(
+    filterJobs([returned], { ...any, query: "нет подтверждения" }).length,
+    0,
+  );
+  assert.equal(orderJobs([...items, returned]).at(-1)?.state, "pending");
+});
+
+test("a running job past its start deadline is not marked as missed", () => {
+  const running: Job = {
+    ...job("cache-refresh"),
+    next_start_due_at: "2026-11-20T11:59:00.000Z",
+  };
+  const now = Date.parse(mockJobs.server_time);
+  assert.equal(deadline(running).label, "завершение");
+  assert.equal(deadlinePassed(running, now), false);
+  const withoutLimit = { ...running, last_run: null };
+  assert.equal(deadlinePassed(withoutLimit, now), false);
+  assert.equal(deadlinePassed(job("report-export"), now), true);
+  assert.equal(deadlinePassed(job("snapshot-upload"), now), true);
 });

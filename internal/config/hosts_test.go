@@ -1,7 +1,6 @@
 package config
 
 import (
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -62,13 +61,5 @@ func TestParseHostsErrors(t *testing.T) {
 				t.Fatalf("ParseHosts() error = %v, want it to mention %q", err, tt.want)
 			}
 		})
-	}
-}
-
-func TestLoadHostsFileExample(t *testing.T) {
-	path := filepath.Join("..", "..", "config", "jobs.example.yaml")
-
-	if _, err := LoadHostsFile(path); err != nil {
-		t.Fatalf("LoadHostsFile(%q) error = %v", path, err)
 	}
 }

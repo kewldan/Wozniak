@@ -38,10 +38,9 @@ func (q *Queries) GetRunForUpdate(ctx context.Context, runID uuid.UUID) (Run, er
 	return i, err
 }
 
-const insertEvent = `-- name: InsertEvent :one
+const insertEvent = `-- name: InsertEvent :exec
 INSERT INTO events (received_at, run_id, job_id, type, duplicate, payload)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING received_at, run_id, job_id, type, duplicate, payload
 `
 
 type InsertEventParams struct {
@@ -53,8 +52,8 @@ type InsertEventParams struct {
 	Payload    []byte    `json:"payload"`
 }
 
-func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event, error) {
-	row := q.db.QueryRow(ctx, insertEvent,
+func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error {
+	_, err := q.db.Exec(ctx, insertEvent,
 		arg.ReceivedAt,
 		arg.RunID,
 		arg.JobID,
@@ -62,26 +61,16 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event
 		arg.Duplicate,
 		arg.Payload,
 	)
-	var i Event
-	err := row.Scan(
-		&i.ReceivedAt,
-		&i.RunID,
-		&i.JobID,
-		&i.Type,
-		&i.Duplicate,
-		&i.Payload,
-	)
-	return i, err
+	return err
 }
 
-const insertRun = `-- name: InsertRun :one
+const insertRun = `-- name: InsertRun :exec
 INSERT INTO runs (
   run_id, job_id, first_seen_at,
   start_received_at, start_occurred_at, start_host, start_message,
   finish_received_at, finish_occurred_at, finish_host, finish_message,
   exit_code, reported_duration_ms, late
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late
 `
 
 type InsertRunParams struct {
@@ -101,8 +90,8 @@ type InsertRunParams struct {
 	Late               bool       `json:"late"`
 }
 
-func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, error) {
-	row := q.db.QueryRow(ctx, insertRun,
+func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) error {
+	_, err := q.db.Exec(ctx, insertRun,
 		arg.RunID,
 		arg.JobID,
 		arg.FirstSeenAt,
@@ -118,24 +107,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 		arg.ReportedDurationMs,
 		arg.Late,
 	)
-	var i Run
-	err := row.Scan(
-		&i.RunID,
-		&i.JobID,
-		&i.FirstSeenAt,
-		&i.StartReceivedAt,
-		&i.StartOccurredAt,
-		&i.StartHost,
-		&i.StartMessage,
-		&i.FinishReceivedAt,
-		&i.FinishOccurredAt,
-		&i.FinishHost,
-		&i.FinishMessage,
-		&i.ExitCode,
-		&i.ReportedDurationMs,
-		&i.Late,
-	)
-	return i, err
+	return err
 }
 
 const lockRun = `-- name: LockRun :exec
@@ -147,7 +119,7 @@ func (q *Queries) LockRun(ctx context.Context, runID uuid.UUID) error {
 	return err
 }
 
-const updateRun = `-- name: UpdateRun :one
+const updateRun = `-- name: UpdateRun :exec
 UPDATE runs SET
   start_received_at = $2,
   start_occurred_at = $3,
@@ -161,7 +133,6 @@ UPDATE runs SET
   reported_duration_ms = $11,
   late = $12
 WHERE run_id = $1
-RETURNING run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late
 `
 
 type UpdateRunParams struct {
@@ -179,8 +150,8 @@ type UpdateRunParams struct {
 	Late               bool       `json:"late"`
 }
 
-func (q *Queries) UpdateRun(ctx context.Context, arg UpdateRunParams) (Run, error) {
-	row := q.db.QueryRow(ctx, updateRun,
+func (q *Queries) UpdateRun(ctx context.Context, arg UpdateRunParams) error {
+	_, err := q.db.Exec(ctx, updateRun,
 		arg.RunID,
 		arg.StartReceivedAt,
 		arg.StartOccurredAt,
@@ -194,22 +165,5 @@ func (q *Queries) UpdateRun(ctx context.Context, arg UpdateRunParams) (Run, erro
 		arg.ReportedDurationMs,
 		arg.Late,
 	)
-	var i Run
-	err := row.Scan(
-		&i.RunID,
-		&i.JobID,
-		&i.FirstSeenAt,
-		&i.StartReceivedAt,
-		&i.StartOccurredAt,
-		&i.StartHost,
-		&i.StartMessage,
-		&i.FinishReceivedAt,
-		&i.FinishOccurredAt,
-		&i.FinishHost,
-		&i.FinishMessage,
-		&i.ExitCode,
-		&i.ReportedDurationMs,
-		&i.Late,
-	)
-	return i, err
+	return err
 }

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/kewldan/Wozniak/internal/apigen"
 	"github.com/kewldan/Wozniak/internal/store"
@@ -31,12 +30,18 @@ type fakeMetrics struct {
 	statsTo    time.Time
 }
 
-func (f *fakeMetrics) GetJob(_ context.Context, id string) (store.Job, error) {
-	if f.err != nil {
-		return store.Job{}, f.err
+// metricsPanel looks up jobs for the metrics handlers.
+type metricsPanel struct {
+	fakePanel
+	metrics *fakeMetrics
+}
+
+func (p *metricsPanel) PanelJob(_ context.Context, id string) (store.Job, error) {
+	if p.metrics.err != nil {
+		return store.Job{}, p.metrics.err
 	}
-	if !f.jobs[id] {
-		return store.Job{}, pgx.ErrNoRows
+	if !p.metrics.jobs[id] {
+		return store.Job{}, store.ErrJobNotFound
 	}
 	return store.Job{ID: id}, nil
 }
@@ -62,9 +67,9 @@ func (f *fakeMetrics) JobStats(_ context.Context, _ string, size store.BucketSiz
 	return f.stats, nil
 }
 
-func getMetrics(t *testing.T, reader MetricsReader, target string) *httptest.ResponseRecorder {
+func getMetrics(t *testing.T, reader *fakeMetrics, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	srv := &Server{metrics: reader}
+	srv := &Server{metrics: reader, panel: &metricsPanel{metrics: reader}}
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
 	return rec
@@ -158,6 +163,8 @@ func TestEventFinishRejectsBadResources(t *testing.T) {
 		"offset not increased":      usage(1000, sample(10, 1), sample(10, 2)),
 		"cpu decreased":             usage(1000, sample(10, 5), sample(20, 4)),
 		"too many samples":          usage(1000, many...),
+		"offset past the run":       usage(5000, sample(161495+5001, 1)),
+		"offset overflows":          usage(5000, `{"offset_ms":9223372036854775807,"cpu_time_ms":1,"rss_bytes":1}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			recorder := &fakeRecorder{}
@@ -299,6 +306,22 @@ func TestStatsRange(t *testing.T) {
 			from:  time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC),
 			to:    time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
 		},
+		{ // Exactly the longest range, not aligned to hours.
+			query: "from=2026-11-01T00:30:00Z&to=2026-12-02T00:30:00Z",
+			size:  store.BucketHour,
+			from:  time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+			to:    time.Date(2026, 12, 2, 1, 0, 0, 0, time.UTC),
+		},
+		{ // Exactly 400 days, not aligned to days.
+			query: "bucket=day&from=2025-01-01T12:00:00Z&to=2026-02-05T12:00:00Z",
+			size:  store.BucketDay,
+			from:  time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+			to:    time.Date(2026, 2, 6, 0, 0, 0, 0, time.UTC),
+		},
+		{query: "from=2026-11-01T00:30:00Z&to=2026-12-02T00:30:01Z", err: "31 days"},
+		{query: "from=2026-12-01T10:20:00Z&to=2026-12-01T10:10:00Z", err: "before"},
+		{query: "to=9999-12-31T23:30:00Z", err: "to: is out of range"},
+		{query: "to=0000-01-01T05:00:00Z", err: "from: is out of range"},
 		{query: "bucket=week", err: "bucket"},
 		{query: "from=yesterday", err: "from"},
 		{query: "to=tomorrow", err: "to"},

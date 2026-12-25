@@ -25,7 +25,10 @@ export interface paths {
          *     is accepted and creates the run: a lost start does not prove the
          *     command never ran.
          *
-         *     Body size is limited to 16 KiB.
+         *     Body size is limited to 16 KiB. Anywhere in the body, also in unknown
+         *     fields, NUL characters, unpaired surrogates, numbers outside the
+         *     PostgreSQL `numeric` range and nesting deeper than 100 levels give
+         *     `400 validation_failed`.
          */
         post: operations["postEvent"];
         delete?: never;
@@ -80,11 +83,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List runs of a job, newest first
+         * List runs of a job, newest first by default
          * @description Runs are ordered by the server time the run was first seen (the
-         *     `received_at` of whichever event came first), newest first. Use
-         *     `next_cursor` from the response to fetch the next page; it is `null`
-         *     on the last page.
+         *     `received_at` of whichever event came first), newest first unless
+         *     `order=oldest`. Use `next_cursor` from the response to fetch the next
+         *     page; it is `null` on the last page. Send the same `status`, `late`
+         *     and `order` with the cursor as in the request that returned it.
          */
         get: operations["listJobRuns"];
         put?: never;
@@ -162,7 +166,9 @@ export interface paths {
         /**
          * Run counts, duration and resource usage per hour or day
          * @description UTC buckets over `[from, to)`, empty ones omitted. Default range: 48
-         *     hours for `hour`, 30 days for `day`; maximum 31 and 400 days.
+         *     hours for `hour`, 30 days for `day`; maximum 31 and 400 days. The
+         *     requested range is then widened to whole buckets; the response has
+         *     the widened `from` and `to`.
          */
         get: operations["getJobStats"];
         put?: never;
@@ -279,7 +285,8 @@ export interface components {
             /**
              * Format: date-time
              * @description Wrapper wall-clock time of the event. Stored for display only;
-             *     never rejected for clock skew and never used for deadlines.
+             *     never rejected for clock skew and never used for deadlines. In UTC
+             *     it must fall within the years 0001-9999.
              */
             occurred_at: string;
             /** @description Hostname where jobrun runs. */
@@ -336,7 +343,8 @@ export interface components {
         ResourceSample: {
             /**
              * Format: int64
-             * @description Time since the command started.
+             * @description Time since the command started. At most `duration_ms` plus
+             *     `sample_interval_ms`.
              */
             offset_ms: number;
             /**
@@ -364,13 +372,17 @@ export interface components {
         };
         /**
          * @description Current state of a job:
-         *     - `pending` — monitoring started, no runs yet, first start not due.
+         *     - `pending` — no runs since monitoring started, or only an
+         *       unfinished run from before the job was removed and came back; the
+         *       next start is not due. `last_run` is not `null` in the second case.
          *     - `running` — latest run started and its finish is not due yet.
          *     - `succeeded` — latest run finished with exit code 0.
          *     - `failed` — latest run finished with a non-zero exit code.
          *     - `finish_overdue` — no finish confirmation in time
          *       («нет подтверждения завершения в срок»).
          *     - `start_overdue` — no expected start («нет ожидаемого запуска»).
+         *       A job whose latest run is within its limit is never
+         *       `start_overdue`.
          *
          *     A late finish is shown as `succeeded`/`failed` with `last_run.late`.
          * @enum {string}
@@ -425,10 +437,15 @@ export interface components {
             /**
              * Format: date-time
              * @description Server time after which a missing start makes the job
-             *     `start_overdue` (interval plus grace).
+             *     `start_overdue`: the last activity plus interval and grace. It can
+             *     be in the past while a long run is within its own limit; when that
+             *     run finishes in time, the next start is counted from its finish.
              */
             next_start_due_at: string;
-            /** @description Latest run, or `null` if the job has no runs yet. */
+            /**
+             * @description Latest run, or `null` if the job has no runs at all. After a removed
+             *     job came back it can be older than `monitoring_since`.
+             */
             last_run: components["schemas"]["Run"] | null;
         };
         JobList: {
@@ -523,7 +540,7 @@ export interface components {
             items: components["schemas"]["Run"][];
             /**
              * Format: double
-             * @description Median duration across all runs of this job with both events. Omitted without samples or when include_median is false.
+             * @description Median duration of the job's runs with both events that finished in the last 90 days. It ignores the `status` and `late` filters. Omitted without such runs or when include_median is false.
              */
             median_duration_ms?: number;
             /** @description Cursor for the next page; `null` on the last page. */
@@ -621,10 +638,14 @@ export interface components {
          *     - `unknown`: no poll result yet since the machine was added.
          *     - `online`: the last poll succeeded.
          *     - `agent_down`: the machine answered but the agent did not
-         *       (connection refused, an HTTP error or a wrong token) on two
-         *       polls in a row.
+         *       (connection refused, an HTTP error, an invalid answer or a wrong
+         *       token).
          *     - `unreachable`: no answer from the machine (timeout, DNS or
-         *       network error) on two polls in a row.
+         *       network error).
+         *
+         *     A machine goes down after two failed polls in a row, with the kind of
+         *     the latest one. Once down, it changes the kind only after two polls in
+         *     a row of the other kind.
          * @enum {string}
          */
         HostState: "unknown" | "online" | "agent_down" | "unreachable";
@@ -702,7 +723,7 @@ export interface components {
          * @description Stable machine-readable error code.
          * @enum {string}
          */
-        ErrorCode: "invalid_json" | "validation_failed" | "invalid_cursor" | "unauthorized" | "not_found" | "run_job_mismatch" | "payload_too_large" | "unsupported_media_type" | "unknown_job" | "internal" | "unavailable";
+        ErrorCode: "invalid_json" | "validation_failed" | "invalid_cursor" | "unauthorized" | "not_found" | "run_job_mismatch" | "payload_too_large" | "unsupported_media_type" | "method_not_allowed" | "unknown_job" | "internal" | "unavailable";
         /** @description Error response, RFC 9457 problem details. */
         Problem: {
             /**
@@ -717,9 +738,15 @@ export interface components {
             /** @description Explanation of this occurrence. */
             detail?: string;
             code: components["schemas"]["ErrorCode"];
-            /** @description Field errors for `validation_failed`. */
+            /**
+             * @description Field errors for `validation_failed`. Absent when the problem is
+             *     not tied to one field.
+             */
             errors?: {
-                /** @description JSON path of the field, for example `exit_code`. */
+                /**
+                 * @description JSON path of the field, for example `exit_code`, or the name
+                 *     of the query parameter.
+                 */
                 field: string;
                 message: string;
             }[];
@@ -737,6 +764,7 @@ export interface components {
                  *       "title": "Validation failed",
                  *       "status": 400,
                  *       "code": "validation_failed",
+                 *       "detail": "exit_code: required for finish events; run_id: must be a UUID",
                  *       "errors": [
                  *         {
                  *           "field": "exit_code",
@@ -1039,6 +1067,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getJob: {
@@ -1094,6 +1123,7 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     listJobRuns: {
@@ -1101,9 +1131,18 @@ export interface operations {
             query?: {
                 /** @description Page size. */
                 limit?: number;
-                /** @description Opaque cursor from a previous `next_cursor`. */
+                /**
+                 * @description Opaque cursor from a previous `next_cursor`. A cursor used with
+                 *     another `order` gives `400 invalid_cursor`.
+                 */
                 cursor?: string;
-                /** @description Include the job-wide median duration. Set to false when exporting raw runs. */
+                /** @description Only runs with this status, evaluated at the time of the request. */
+                status?: components["schemas"]["RunStatus"];
+                /** @description Only runs whose `late` field has this value. */
+                late?: boolean;
+                /** @description Order by the time the run was first seen. */
+                order?: "newest" | "oldest";
+                /** @description Include the job-wide median duration over the last 90 days, not affected by filters. Set to false when exporting raw runs. */
                 include_median?: boolean;
             };
             header?: never;
@@ -1208,6 +1247,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getRun: {
@@ -1262,6 +1302,7 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getRunMetrics: {
@@ -1315,6 +1356,7 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getJobTrend: {
@@ -1372,6 +1414,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getJobStats: {
@@ -1431,6 +1474,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     listHosts: {
@@ -1479,6 +1523,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getHost: {
@@ -1515,6 +1560,7 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getHostMetrics: {
@@ -1547,6 +1593,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getHealth: {

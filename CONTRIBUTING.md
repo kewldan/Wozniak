@@ -302,6 +302,7 @@ Inside the Dev Container, from the repository root:
 | Regenerate database code (sqlc) | `make generate-db` |
 | Regenerate all code | `make generate` |
 | Lint the API spec | `make api-lint` |
+| Test how `deploy/install.sh` writes settings | `make shell-test` |
 | Web panel dev server (port 3000) | `make web-dev` |
 | Lint and check formatting (web) | `cd web && bun run lint` |
 | Fix formatting and imports (web) | `cd web && bun run format` |
@@ -315,7 +316,8 @@ Files are formatted on save: Go with `gofmt`, the web panel with Biome.
 
 Keep files already in `db/migrations/` on `main` unchanged. To change the
 schema, add a SQL file with the next five-digit number and a short name,
-for example `00009_add_job_owner.sql` after `00008_host_metrics.sql`.
+for example `00011_add_job_owner.sql` after
+`00010_bound_events_and_refresh_windows.sql`.
 Use consecutive numbers if you add several files. If another PR takes your
 number, update your branch and renumber your new files.
 
@@ -338,7 +340,7 @@ locally after committing, fetch `origin/main` and run
 
 `make web-dev` uses contract-shaped mock data by default: open
 <http://localhost:3000> to browse jobs, run history and run details without
-the Go API. The header then shows a «Демо-данные» badge.
+the Go API. The header then shows a «Демо» badge.
 
 To develop against the Go API, run
 `cd web && NEXT_PUBLIC_API_MODE=real bun run dev`. The dev server forwards
@@ -363,8 +365,16 @@ database), use Docker Compose **from your computer's terminal**, not from
 the VS Code terminal. The Dev Container has no Docker inside it.
 
 ```bash
-cp .env.example .env
+(umask 077; sed \
+  -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" \
+  -e "s/^WOZNIAK_TOKEN=.*/WOZNIAK_TOKEN=$(openssl rand -hex 32)/" \
+  .env.example > .env)
 ```
+
+This fills in a random database password and sender token. The server refuses
+to start with a `change-me` token. On Windows run it in Git Bash. If you
+already have a `.env`, only replace a `change-me` token in it: an existing
+database keeps its old password.
 
 ```bash
 cp config/jobs.example.yaml config/jobs.yaml

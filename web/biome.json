@@ -58,7 +58,7 @@
     },
     {
       "includes": [
-        "src/app/jobs/\\[jobId\\]/job-details.tsx",
+        "src/app/jobs/\\[jobId\\]/run-history.tsx",
         "src/components/job-table.tsx"
       ],
       "linter": {

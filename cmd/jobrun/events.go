@@ -4,19 +4,23 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/kewldan/Wozniak/internal/apigen"
 )
 
+// interruptedBudget limits the finish delivery once a signal asked jobrun to stop.
+const interruptedBudget = 5 * time.Second
+
 type eventDelivery struct {
 	client       *http.Client
-	attempts     int
 	backoff      time.Duration
 	maxBackoff   time.Duration
 	startBudget  time.Duration
@@ -31,7 +35,6 @@ func defaultEventDelivery() eventDelivery {
 				return http.ErrUseLastResponse
 			},
 		},
-		attempts:     10,
 		backoff:      500 * time.Millisecond,
 		maxBackoff:   5 * time.Second,
 		startBudget:  10 * time.Second,
@@ -39,19 +42,25 @@ func defaultEventDelivery() eventDelivery {
 	}
 }
 
-func runMonitored(cfg runConfig, stdin io.Reader, stdout, stderr io.Writer, delivery eventDelivery) int {
+func runMonitored(signals <-chan os.Signal, cfg runConfig, stdin io.Reader, stdout, stderr io.Writer, delivery eventDelivery) int {
 	host := hostName()
-	delivery.report(cfg, "start", apigen.StartEvent{
+	interrupt := delivery.reportStart(signals, cfg, apigen.StartEvent{
 		Type:       "start",
 		JobId:      cfg.jobID,
 		RunId:      cfg.runID,
 		OccurredAt: time.Now().UTC(),
 		Host:       host,
-	}, delivery.startBudget, stderr)
+	}, stderr)
 
-	result := execute(cfg.command, stdin, stdout, stderr)
+	var result commandResult
+	if interrupt != nil {
+		result = commandResult{exitCode: signalExitCode(interrupt), signal: interrupt, skipped: true}
+		delivery.finishBudget = min(delivery.finishBudget, interruptedBudget)
+	} else {
+		result = execute(signals, cfg.command, stdin, stdout, stderr)
+	}
 	message := finishMessage(result)
-	delivery.report(cfg, "finish", apigen.FinishEvent{
+	delivery.reportFinish(signals, cfg, apigen.FinishEvent{
 		Type:       "finish",
 		JobId:      cfg.jobID,
 		RunId:      cfg.runID,
@@ -61,14 +70,60 @@ func runMonitored(cfg runConfig, stdin io.Reader, stdout, stderr io.Writer, deli
 		DurationMs: result.duration.Milliseconds(),
 		Message:    &message,
 		Resources:  result.resources,
-	}, delivery.finishBudget, stderr)
+	}, stderr)
 	return result.exitCode
+}
+
+// reportStart returns the signal that arrived before the command could start, if any.
+func (d eventDelivery) reportStart(signals <-chan os.Signal, cfg runConfig, event apigen.StartEvent, stderr io.Writer) os.Signal {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.report(ctx, nil, cfg, "start", event, d.startBudget, stderr)
+	}()
+	select {
+	case sig := <-signals:
+		cancel()
+		<-done
+		return sig
+	case <-done:
+	}
+	select {
+	case sig := <-signals:
+		return sig
+	default:
+		return nil
+	}
+}
+
+// reportFinish keeps the command's result when a signal arrives: the signal
+// only shortens the delivery to one last try within interruptedBudget.
+func (d eventDelivery) reportFinish(signals <-chan os.Signal, cfg runConfig, event apigen.FinishEvent, stderr io.Writer) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hurry := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.report(ctx, hurry, cfg, "finish", event, d.finishBudget, stderr)
+	}()
+	select {
+	case <-signals:
+		close(hurry)
+		defer time.AfterFunc(interruptedBudget, cancel).Stop()
+		<-done
+	case <-done:
+	}
 }
 
 func finishMessage(result commandResult) string {
 	switch {
 	case result.startErr != nil:
 		return fmt.Sprintf("could not start command: %.990s", result.startErr.Error())
+	case result.skipped:
+		return fmt.Sprintf("command not started: jobrun got signal %d (%s)", result.exitCode-128, result.signal)
 	case result.signal != nil:
 		return fmt.Sprintf("command killed by signal %d (%s)", result.exitCode-128, result.signal)
 	default:
@@ -93,13 +148,18 @@ func retryable(status int) bool {
 	return false
 }
 
-func (d eventDelivery) report(cfg runConfig, kind string, event any, budget time.Duration, stderr io.Writer) {
-	if err := d.send(cfg, event, budget); err != nil {
+func (d eventDelivery) report(ctx context.Context, hurry <-chan struct{}, cfg runConfig, kind string, event any, budget time.Duration, stderr io.Writer) {
+	if err := d.send(ctx, hurry, cfg, event, budget); err != nil {
 		_, _ = fmt.Fprintf(stderr, "jobrun: cannot report %s for %q (run %s): %v\n", kind, cfg.jobID, cfg.runID, err)
 	}
 }
 
-func (d eventDelivery) send(cfg runConfig, event any, budget time.Duration) error {
+// send retries until the budget runs out. Closing hurry ends the current pause
+// and makes the next attempt at once.
+func (d eventDelivery) send(ctx context.Context, hurry <-chan struct{}, cfg runConfig, event any, budget time.Duration) error {
+	if strings.ContainsFunc(cfg.token, unicode.IsControl) {
+		return errors.New("WOZNIAK_TOKEN contains control characters")
+	}
 	payload, err := json.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("encode event: %w", err)
@@ -112,7 +172,7 @@ func (d eventDelivery) send(cfg runConfig, event any, budget time.Duration) erro
 		return fmt.Errorf("WOZNIAK_URL must be an HTTP(S) URL without credentials")
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.token)
-	ctx, cancel := context.WithTimeout(req.Context(), budget)
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	req = req.WithContext(ctx)
 	deadline, _ := ctx.Deadline()
@@ -129,11 +189,21 @@ func (d eventDelivery) send(cfg runConfig, event any, budget time.Duration) erro
 			}
 		}
 		pause := retryPause(wait)
-		if attempt >= d.attempts || pause >= time.Until(deadline) {
+		if ctx.Err() != nil || pause >= time.Until(deadline) {
 			return fmt.Errorf("after %d attempt(s): %w", attempt, err)
 		}
-		time.Sleep(pause)
-		wait = min(wait*2, d.maxBackoff)
+		timer := time.NewTimer(pause)
+		select {
+		case <-timer.C:
+			wait = min(wait*2, d.maxBackoff)
+		case <-hurry:
+			hurry = nil
+			wait = d.backoff
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("after %d attempt(s): %w", attempt, err)
+		}
+		timer.Stop()
 	}
 }
 

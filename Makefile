@@ -1,4 +1,4 @@
-.PHONY: build test e2e generate generate-api generate-db api-lint web-dev up down
+.PHONY: build test e2e shell-lint shell-test generate generate-api generate-db api-lint web-dev docs-dev docs-screenshots up down
 
 build:
 	go build -o bin/ ./cmd/...
@@ -8,6 +8,12 @@ test:
 
 e2e:
 	scripts/e2e.sh
+
+shell-lint:
+	shellcheck -x deploy/install.sh scripts/*.sh examples/jobs/*
+
+shell-test:
+	scripts/test_install.sh
 
 generate: generate-api generate-db
 
@@ -29,3 +35,10 @@ up:
 
 down:
 	docker compose down
+
+docs-dev:
+	cd site && bun install && bun run dev
+
+docs-screenshots:
+	cd web && bun install --frozen-lockfile
+	cd site && bun install --frozen-lockfile && bun run screenshots

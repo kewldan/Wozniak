@@ -1,7 +1,10 @@
-# State model
+---
+title: State model
+description: How the server turns events and deadlines into run statuses and job states.
+---
 
 How the server turns events and deadlines into run statuses and job states.
-Names match `RunStatus` and `JobState` in [`api/openapi.yaml`](../api/openapi.yaml).
+Names match `RunStatus` and `JobState` in [`api/openapi.yaml`](https://github.com/kewldan/Wozniak/blob/main/api/openapi.yaml).
 
 ## Clocks
 
@@ -46,18 +49,27 @@ not prove the command did not run.
 `M` counts when there are no runs, and after a removed job comes back: its
 old runs do not make it overdue right away.
 
+`D + R` may exceed `I + G`. A run then holds back the next start while it is
+within its own limit. If `L` finished in time but after the deadline above,
+the next start is counted from its finish: `next_start_due_at = F + I + G`.
+
+`L` is *abandoned* when it is `finish_overdue` and was first seen before `M`:
+the server rejects events of a removed job, so its finish may have been lost.
+
 The first matching rule wins:
 
-1. `L` is `finish_overdue` → `finish_overdue`
-2. `now > next_start_due_at` → `start_overdue`
-3. no runs → `pending`
+1. `L` is `finish_overdue` and not abandoned → `finish_overdue`
+2. `now > next_start_due_at` and `L` is not `running` → `start_overdue`
+3. no runs, or `L` is abandoned → `pending`
 4. otherwise → status of `L` (`running`, `succeeded`, `failed`)
 
 Rule 1 beats rule 2: a hung run blocks the next starts (`flock`), so the
-hang is the root cause.
+hang is the root cause. The same lock is why a run within its limit is not a
+missed start.
 
 `state_since` is the moment the state changed: `received_at` for an event,
-the deadline itself for a time-based change. A restart does not change it:
+the deadline itself for a time-based change. `pending` with an abandoned run
+dates from `M`, or from the run's finish deadline if that came later. A restart does not change it:
 states are recomputed from the database with the same rules.
 
 Settings changes apply to all deadlines from the next evaluation. The
@@ -93,3 +105,41 @@ test: apply the events, evaluate at `now`.
 | 19 | `R = 30s`, start 10:03, finish 10:04:40 exit 0 | 10:05 | `succeeded` | true | `succeeded` | 10:09:00 |
 
 `R` moves only the finish deadline: `next_start_due_at` stays the same.
+
+A run that may last longer than the interval, `D = 10m`:
+
+| # | Events | `now` | Run | `late` | Job | `next_start_due_at` |
+|---|--------|-------|-----|--------|-----|---------------------|
+| 20 | start 10:00 | 10:06:01 | `running` | false | `running` | 10:06:00 |
+| 21 | start 10:00 | 10:10:01 | `finish_overdue` | true | `finish_overdue` since 10:10:00 | 10:06:00 |
+| 22 | start 10:00, finish 10:09 exit 0 | 10:09 | `succeeded` | false | `succeeded` | 10:15:00 |
+| 23 | start 10:00, finish 10:11 exit 0 | 10:11 | `succeeded` | true | `start_overdue` since 10:06:00 | 10:06:00 |
+
+A removed job that came back at `M` = 10:00, `D = 1m`:
+
+| # | Events | `now` | Run | `late` | Job | `next_start_due_at` |
+|---|--------|-------|-----|--------|-----|---------------------|
+| 24 | start 09:00 | 10:00:01 | `finish_overdue` | true | `pending` since 10:00:00 | 10:06:00 |
+| 25 | start 09:00 | 10:06:01 | `finish_overdue` | true | `start_overdue` since 10:06:00 | 10:06:00 |
+
+## Alerts
+
+The server remembers one active problem per job: `failed`, `finish_overdue`
+or `start_overdue`, and when it began. A new state is compared with it:
+
+- **Another problem** → alert, and it becomes the active one. The same problem
+  again is silent.
+- **`succeeded`** → recovery alert, and the problem is cleared.
+- **`pending`, `running`** → nothing: they prove neither a problem nor a
+  recovery.
+- `failed` and `succeeded` are announced only if the run finished after the
+  active problem began. A longer `start_interval` can bring back the state of
+  an old run; the problem is updated then without a message.
+- A failed run that the job state does not show is announced too: one that is
+  not `L` (if the job has no active problem), or one that ended after the next
+  start was due.
+- Removing a job forgets its problem and its waiting alerts.
+
+The decision is made under the job's row lock from the state at that moment,
+both when an event is stored and in the periodic check, so the two cannot
+announce the same change twice.
