@@ -10,6 +10,7 @@
   sremon: web([Ewaschuk, R. Monitoring Distributed Systems / R. Ewaschuk ; edited by B. Beyer], [Google SRE : [сайт]], "https://sre.google/sre-book/monitoring-distributed-systems/"),
   gost732: [ГОСТ 7.32-2017. Система стандартов по информации, библиотечному и издательскому делу. Отчет о научно-исследовательской работе. Структура и правила оформления : межгосударственный стандарт : дата введения 2018-07-01. – Текст : электронный \/\/ Техэксперт : [сайт]. – URL: #link("https://docs.cntd.ru/document/1200157208") #acc.],
   gost7100: [ГОСТ Р 7.0.100-2018. Система стандартов по информации, библиотечному и издательскому делу. Библиографическая запись. Библиографическое описание. Общие требования и правила составления : национальный стандарт Российской Федерации : дата введения 2019-07-01. – Текст : электронный \/\/ Техэксперт : [сайт]. – URL: #link("https://docs.cntd.ru/document/1200161674") #acc.],
+  linuxdash: [linux-dash : a beautiful web dashboard for Linux. – Текст : электронный \/\/ GitHub : [сайт]. – URL: #link("https://github.com/tariqbuilds/linux-dash") #text(hyphenate: false)[(дата обращения: 26.12.2026)].],
   prom: web([Overview], [Prometheus : [сайт]], "https://prometheus.io/docs/introduction/overview/"),
   pushgw: web([When to use the Pushgateway], [Prometheus : [сайт]], "https://prometheus.io/docs/practices/pushing/"),
   hc: web([Healthchecks.io Documentation], [Healthchecks.io : [сайт]], "https://healthchecks.io/docs/"),
