@@ -21,10 +21,16 @@ type sampler struct {
 	started time.Time
 	hz      int64
 	usage   apigen.ResourceUsage
+	// ownPeak is jobrun's peak RSS when the command started. The kernel
+	// carries it over into the command's ru_maxrss on exec.
+	ownPeak int64
 }
 
 func newSampler(pid int, started time.Time) sampler {
 	s := sampler{started: started}
+	if status, err := os.ReadFile("/proc/self/status"); err == nil {
+		s.ownPeak, _ = statusBytes(string(status), "VmHWM:")
+	}
 	s.usage.SampleIntervalMs = int(sampleInterval.Milliseconds())
 	s.usage.Samples = []apigen.ResourceSample{}
 	// AT_CLKTCK is the kernel's user-space clock tick rate.
@@ -69,6 +75,9 @@ func (s *sampler) sample() {
 	if !ok {
 		return
 	}
+	if peak, ok := statusBytes(string(status), "VmHWM:"); ok {
+		s.usage.PeakRssBytes = max(s.usage.PeakRssBytes, peak)
+	}
 	s.record(time.Since(s.started).Milliseconds(), cpu, rss)
 }
 
@@ -88,7 +97,7 @@ func (s *sampler) finish(state *os.ProcessState) *apigen.ResourceUsage {
 	if state != nil {
 		if r, ok := state.SysUsage().(*syscall.Rusage); ok {
 			s.usage.CpuTimeMs = max(s.usage.CpuTimeMs, (state.UserTime() + state.SystemTime()).Milliseconds())
-			s.usage.PeakRssBytes = max(s.usage.PeakRssBytes, r.Maxrss*1024)
+			s.usage.PeakRssBytes = peakRSS(s.usage.PeakRssBytes, int64(r.Maxrss)*1024, s.ownPeak)
 			return &s.usage
 		}
 	}
@@ -96,6 +105,15 @@ func (s *sampler) finish(state *os.ProcessState) *apigen.ResourceUsage {
 		return nil
 	}
 	return &s.usage
+}
+
+// peakRSS prefers the sampled peak while ru_maxrss may only show jobrun's own
+// memory. Without samples ru_maxrss is still an upper bound.
+func peakRSS(sampled, maxrss, ownPeak int64) int64 {
+	if sampled > 0 && maxrss <= ownPeak {
+		return sampled
+	}
+	return max(sampled, maxrss)
 }
 
 func parseProc(stat, status string, hz int64) (cpu, rss int64, ok bool) {
@@ -113,19 +131,27 @@ func parseProc(stat, status string, hz int64) (cpu, rss int64, ok bool) {
 	if e1 != nil || e2 != nil {
 		return 0, 0, false
 	}
+	rss, ok = statusBytes(status, "VmRSS:")
+	if !ok {
+		return 0, 0, false
+	}
+	return int64(user+system) * 1000 / hz, rss, true
+}
+
+func statusBytes(status, field string) (int64, bool) {
 	for line := range strings.SplitSeq(status, "\n") {
-		if !strings.HasPrefix(line, "VmRSS:") {
+		if !strings.HasPrefix(line, field) {
 			continue
 		}
 		parts := strings.Fields(line)
 		if len(parts) != 3 || parts[2] != "kB" {
-			return 0, 0, false
+			return 0, false
 		}
 		kb, err := strconv.ParseUint(parts[1], 10, 53)
 		if err != nil {
-			return 0, 0, false
+			return 0, false
 		}
-		return int64(user+system) * 1000 / hz, int64(kb) * 1024, true
+		return int64(kb) * 1024, true
 	}
-	return 0, 0, false
+	return 0, false
 }

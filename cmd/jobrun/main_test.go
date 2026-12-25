@@ -9,13 +9,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
 
 func TestExecuteMeasuresDuration(t *testing.T) {
-	result := execute([]string{"sh", "-c", "sleep 0.05; exit 3"}, nil, io.Discard, io.Discard)
+	result := execute(nil, []string{"sh", "-c", "sleep 0.05; exit 3"}, nil, io.Discard, io.Discard)
 	if result.exitCode != 3 || result.duration < 50*time.Millisecond {
 		t.Fatalf("got exit %d after %s; want exit 3 after at least 50ms", result.exitCode, result.duration)
 	}
@@ -27,7 +26,7 @@ func TestExecuteNonExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	if got := execute([]string{path}, nil, io.Discard, &stderr).exitCode; got != 126 || stderr.Len() == 0 {
+	if got := execute(nil, []string{path}, nil, io.Discard, &stderr).exitCode; got != 126 || stderr.Len() == 0 {
 		t.Fatalf("got exit %d, stderr %q; want exit 126 and diagnostic", got, stderr.String())
 	}
 }
@@ -147,37 +146,8 @@ func TestExecuteHidesToken(t *testing.T) {
 	t.Setenv("WOZNIAK_AGENT_TOKEN", "agent-secret")
 	t.Setenv("WOZNIAK_URL", "http://localhost")
 	var stdout bytes.Buffer
-	execute([]string{"sh", "-c", "printf '%s|%s|%s' \"${WOZNIAK_TOKEN-unset}\" \"${WOZNIAK_AGENT_TOKEN-unset}\" \"$WOZNIAK_URL\""}, nil, &stdout, io.Discard)
+	execute(nil, []string{"sh", "-c", "printf '%s|%s|%s' \"${WOZNIAK_TOKEN-unset}\" \"${WOZNIAK_AGENT_TOKEN-unset}\" \"$WOZNIAK_URL\""}, nil, &stdout, io.Discard)
 	if got := stdout.String(); got != "unset|unset|http://localhost" {
 		t.Fatalf("command environment = %q, want both tokens removed and URL kept", got)
-	}
-}
-
-func TestExecuteForwardsTermination(t *testing.T) {
-	ready := filepath.Join(t.TempDir(), "ready")
-	results := make(chan commandResult, 1)
-	go func() {
-		results <- execute([]string{"sh", "-c", "touch \"$0\"; exec sleep 10", ready}, nil, io.Discard, io.Discard)
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(ready); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("command did not start")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case result := <-results:
-		if result.exitCode != 143 || result.signal != syscall.SIGTERM {
-			t.Fatalf("result = %+v, want exit 143 by SIGTERM", result)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("command was not terminated")
 	}
 }

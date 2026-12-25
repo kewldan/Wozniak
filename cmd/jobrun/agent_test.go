@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -27,6 +28,7 @@ func TestLoadAgentConfig(t *testing.T) {
 		{name: "custom address", listen: "172.17.0.1:9200", token: testAgentToken, want: "172.17.0.1:9200"},
 		{name: "missing token", err: "WOZNIAK_AGENT_TOKEN"},
 		{name: "short token", token: "short", err: "WOZNIAK_AGENT_TOKEN"},
+		{name: "example token", token: "change-me-to-another-random-32-byte-hex-value", err: "example value"},
 		{name: "no port", listen: "127.0.0.1", token: testAgentToken, err: "WOZNIAK_AGENT_LISTEN"},
 		{name: "bad port", listen: ":70000", token: testAgentToken, err: "port"},
 	} {
@@ -157,5 +159,17 @@ func TestRunAgentRejectsMissingToken(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "WOZNIAK_AGENT_TOKEN") {
 		t.Fatalf("stderr = %q, want the missing variable", stderr.String())
+	}
+}
+
+func TestDiskLogReportsChangesOnce(t *testing.T) {
+	var out bytes.Buffer
+	log := diskLog{out: &out}
+	for _, err := range []error{nil, errors.New("denied"), errors.New("denied"), nil, nil} {
+		log.report("/mnt/data", err)
+	}
+	want := "jobrun agent: no metrics for disk \"/mnt/data\": denied\njobrun agent: disk \"/mnt/data\" is readable again\n"
+	if out.String() != want {
+		t.Fatalf("log = %q, want %q", out.String(), want)
 	}
 }

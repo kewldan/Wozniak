@@ -11,7 +11,7 @@ import (
 	"github.com/kewldan/Wozniak/internal/hostmetrics"
 )
 
-func collectHostMetrics(disks []string, uptime float64) []hostmetrics.Sample {
+func collectHostMetrics(disks []string, uptime float64, diskResult func(string, error)) []hostmetrics.Sample {
 	if data, err := os.ReadFile("/proc/uptime"); err == nil {
 		fields := strings.Fields(string(data))
 		if len(fields) > 0 {
@@ -29,7 +29,9 @@ func collectHostMetrics(disks []string, uptime float64) []hostmetrics.Sample {
 	}
 	for _, disk := range disks {
 		var stat unix.Statfs_t
-		if err := unix.Statfs(disk, &stat); err != nil {
+		err := unix.Statfs(disk, &stat)
+		diskResult(disk, err)
+		if err != nil {
 			continue
 		}
 		size := float64(stat.Frsize)
