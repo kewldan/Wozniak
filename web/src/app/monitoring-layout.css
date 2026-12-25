@@ -303,6 +303,12 @@
     font-weight: 600;
     padding-block: 12px;
   }
+  .journal-row.labels > * {
+    min-width: 0;
+  }
+  .journal-row.labels:hover {
+    background: transparent;
+  }
   .journal-row:hover {
     background: color-mix(in oklab, var(--muted) 55%, transparent);
   }
@@ -503,17 +509,14 @@
     font-weight: 600;
   }
 
-  .sheet :where(thead) button {
-    align-items: center;
-    gap: 5px;
+  .sheet thead .column-sort {
     min-height: 44px;
-    cursor: pointer;
     text-align: inherit;
-    transition: color 150ms ease;
   }
 
-  .sheet thead button:hover,
-  .sheet th[aria-sort] {
+  .sheet thead .column-sort:hover,
+  .sheet thead .column-sort[data-active],
+  .sheet thead th[aria-sort] {
     color: var(--foreground);
   }
 
@@ -806,6 +809,96 @@
   .result-count {
     margin-block: 10px;
   }
+  .result-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-block: 10px;
+  }
+  .result-line .result-count {
+    margin-block: 0;
+  }
+
+  .column-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+  }
+  .column-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 28px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: color 150ms ease;
+  }
+  .column-sort:hover,
+  .column-sort[data-active] {
+    color: var(--foreground);
+  }
+  .column-header .column-sort svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+    stroke-width: 1.8;
+  }
+  .column-sort-idle {
+    opacity: 0.35;
+  }
+  .column-sort:hover .column-sort-idle,
+  .column-sort[data-active] .column-sort-idle {
+    opacity: 0.65;
+  }
+  .column-title {
+    color: inherit;
+    font: inherit;
+  }
+  .column-filter {
+    display: inline-flex;
+    min-width: 0;
+  }
+  .column-header .column-filter-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    min-height: 28px;
+    padding: 3px 6px;
+    color: var(--muted-foreground);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease,
+      border-color 150ms ease;
+  }
+  .column-header .column-filter-trigger:hover {
+    color: var(--foreground);
+    background: var(--muted);
+  }
+  .column-header .column-filter-trigger[data-active] {
+    color: var(--link);
+  }
+  .column-header .column-filter-trigger svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    stroke-width: 1.8;
+  }
+  .history thead .column-sort {
+    min-height: 28px;
+  }
 
   .advice {
     border-left: 3px solid var(--warning);
@@ -883,7 +976,7 @@
   }
 
   @media (width >= 64rem) {
-    .sheet thead button {
+    .sheet thead .column-sort {
       white-space: nowrap;
       font-size: 13px;
     }
@@ -963,8 +1056,8 @@
     .journal-row > span:first-of-type {
       grid-column: 1 / -1;
     }
-    .labels {
-      display: none;
+    .journal-row.labels {
+      padding-block: 8px 12px;
     }
     .journal-row small {
       display: block;
@@ -998,11 +1091,17 @@
       display: block;
     }
     .history thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
+      display: block;
+      padding: 4px 0 8px;
+    }
+    .history thead tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 2px 16px;
+    }
+    .history thead th {
+      padding: 0;
     }
     .history tbody tr {
       display: grid;
@@ -1080,6 +1179,29 @@
       display: block;
     }
 
+    .sheet thead {
+      display: block;
+      padding: 4px 0 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sheet thead tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 2px 16px;
+    }
+
+    .sheet thead th,
+    .sheet thead th:first-child {
+      width: auto;
+      padding: 0;
+    }
+
+    .sheet thead .column-sort {
+      min-height: 36px;
+    }
+
     .sheet tbody tr {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1102,12 +1224,6 @@
     }
   }
 
-  @media (width >= 48rem) and (width < 64rem) {
-    /* The run page has the finish time; the tablet table keeps the rest. */
-    .history :is(th, td):nth-child(3) {
-      display: none;
-    }
-  }
   @media (width >= 48rem) {
     .history .column-label {
       display: none;

@@ -38,14 +38,13 @@ test("completed and pending jobs use the start deadline", () => {
 
 test("default order puts problems first without mutating the API response", () => {
   const copy = [...items];
-  assert.deepEqual(orderJobs(items).map(issue), [
-    true,
-    true,
-    true,
-    false,
-    false,
-    false,
-  ]);
+  const ordered = orderJobs(items);
+  const issues = ordered.filter(issue).length;
+  assert.ok(issues > 0 && issues < ordered.length);
+  assert.deepEqual(
+    ordered.map((item) => issue(item)),
+    ordered.map((_, index) => index < issues),
+  );
   assert.deepEqual(items, copy);
 });
 
@@ -79,8 +78,11 @@ test("search covers names, ids, machines, messages and state wording", () => {
   assert.deepEqual(search("отчетов"), ["report-export"]);
   assert.deepEqual(search("DATA-sync"), ["data-sync"]);
   assert.deepEqual(search("не удалось записать"), ["report-export"]);
-  assert.deepEqual(search("ожидает"), ["daily-summary"]);
-  assert.deepEqual(search("просрочен финиш"), ["snapshot-upload"]);
+  assert.deepEqual(search("ожидает"), ["daily-summary", "audit-archive"]);
+  assert.deepEqual(search("просрочен финиш"), [
+    "snapshot-upload",
+    "certificate-renewal",
+  ]);
   assert.equal(search("vm-01").length, 4);
   assert.deepEqual(search("код 2"), ["data-sync"]);
   assert.deepEqual(search("нет такого"), []);
@@ -93,12 +95,20 @@ test("state and machine filters combine", () => {
   );
   assert.deepEqual(ids(filterJobs(items, { ...any, state: "failed" })), [
     "data-sync",
+    "db-vacuum",
   ]);
   assert.deepEqual(
     ids(filterJobs(items, { query: "", state: "problems", host: "vm-01" })),
     ["report-export", "snapshot-upload"],
   );
-  assert.deepEqual(hostNames(items), ["vm-01"]);
+  assert.deepEqual(hostNames(items), [
+    "vm-01",
+    "vm-04",
+    "vm-05",
+    "vm-06",
+    "vm-07",
+    "vm-10",
+  ]);
 });
 
 test("machines show problems first, or sort by name", () => {
@@ -107,23 +117,37 @@ test("machines show problems first, or sort by name", () => {
     ...mockHosts.items,
     {
       ...mockHosts.items[0],
-      name: "vm-10",
+      name: "vm-11",
       state: "sleeping" as Host["state"],
     },
   ];
   assert.deepEqual(names(viewHosts(hosts, { state: null, sort: "state" })), [
     "vm-03",
+    "vm-09",
     "vm-02",
-    "vm-10",
+    "vm-07",
+    "vm-11",
+    "vm-08",
     "vm-01",
+    "vm-04",
+    "vm-05",
+    "vm-06",
+    "vm-10",
   ]);
   assert.deepEqual(names(viewHosts(hosts, { state: null, sort: "name" })), [
     "vm-01",
     "vm-02",
     "vm-03",
+    "vm-04",
+    "vm-05",
+    "vm-06",
+    "vm-07",
+    "vm-08",
+    "vm-09",
     "vm-10",
+    "vm-11",
   ]);
-  assert.equal(viewHosts(hosts, { state: "problems", sort: "name" }).length, 2);
+  assert.equal(viewHosts(hosts, { state: "problems", sort: "name" }).length, 4);
 });
 
 test("a returned job is pending, whatever its old run looks like", () => {

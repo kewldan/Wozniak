@@ -35,7 +35,7 @@ test("mock history supports filters, order and page size", async () => {
   assert.ok(late.items.length > 0 && late.items.every((run) => run.late));
   assert.equal((await getJobRuns(job, { status: "failed" })).items.length, 0);
 
-  const all = (await getJobRuns(job)).items;
+  const all = (await getJobRuns(job, { limit: 100 })).items;
   const first = await getJobRuns(job, { order: "oldest", limit: 5 });
   assert.equal(first.items.length, 5);
   assert.equal(first.items[0].run_id, all.at(-1)?.run_id);

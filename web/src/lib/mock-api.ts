@@ -36,7 +36,11 @@ export async function getJobRuns(
   }: RunPageOptions = {},
 ): Promise<Schemas["RunPage"]> {
   await getJob(jobId);
-  const all = mockRuns.filter((run) => run.job_id === jobId);
+  const eventTime = (run: Schemas["Run"]) =>
+    Date.parse(run.started_at ?? run.finished_at ?? "") || 0;
+  const all = mockRuns
+    .filter((run) => run.job_id === jobId)
+    .toSorted((a, b) => eventTime(b) - eventTime(a));
   const runs = all.filter(
     (run) =>
       (status === undefined || run.status === status) &&
@@ -116,42 +120,62 @@ export async function getHostMetrics(
 ): Promise<Schemas["HostMetrics"]> {
   const now = Date.parse(mockHosts.server_time);
   const hour = 60 * 60 * 1000;
+  const machine = mockHosts.items.find((item) => item.name === host);
+  const observed = machine?.last_seen_at
+    ? Date.parse(machine.last_seen_at)
+    : null;
+  const anchor = machine?.state === "online" ? now : observed;
   const from = Math.floor((now - 24 * hour) / hour) * hour;
   const to = Math.ceil(now / hour) * hour;
   const iso = (at: number) => new Date(at).toISOString();
   const gib = 1024 ** 3;
+  const seed =
+    [...host].reduce((total, character) => total + character.charCodeAt(0), 0) %
+    11;
   function samples(at: number, index: number): Schemas["HostMetricPoint"][] {
-    const variation = Math.sin(index / 2);
+    const variation = Math.sin((index + seed) / 2.5);
+    const totalMemory = (6 + (seed % 3) * 2) * gib;
+    const totalDisk = (48 + (seed % 4) * 16) * gib;
     const point = (
       metric: Schemas["HostMetricPoint"]["metric"],
       value: number,
       mount: string | null = null,
     ) => ({ at: iso(at), metric, mount, value });
     return [
-      point("uptime_seconds", (48 + index) * 3600),
-      point("load1", 0.6 + variation / 3),
-      point("load5", 0.5 + variation / 4),
-      point("load15", 0.4 + variation / 5),
-      point("memory_total_bytes", 8 * gib),
-      point("memory_available_bytes", (4 + variation / 2) * gib),
-      point("disk_total_bytes", 64 * gib, "/"),
-      point("disk_available_bytes", (32 - index / 16) * gib, "/"),
+      point("uptime_seconds", (24 + index + seed) * 3600),
+      point("load1", 0.4 + seed / 8 + variation / 3),
+      point("load5", 0.35 + seed / 9 + variation / 4),
+      point("load15", 0.3 + seed / 10 + variation / 5),
+      point("memory_total_bytes", totalMemory),
+      point(
+        "memory_available_bytes",
+        totalMemory * (0.42 + variation / 12 + seed / 40),
+      ),
+      point("disk_total_bytes", totalDisk, "/"),
+      point(
+        "disk_available_bytes",
+        totalDisk * (0.5 - index / 120 + seed / 80),
+        "/",
+      ),
     ];
   }
-  const online = mockHosts.items.some(
-    (machine) => machine.name === host && machine.state === "online",
-  );
+  const end = Math.floor((anchor ?? now) / hour) * hour;
+  const count =
+    anchor === null
+      ? 0
+      : Math.max(0, Math.min(25, Math.floor((end - from) / hour) + 1));
+  const lastIndex =
+    anchor === null ? 0 : Math.max(0, Math.floor((anchor - from) / hour));
   return {
     host,
     bucket: "hour",
     from: iso(from),
     to: iso(to),
-    stale: false,
-    latest: online ? samples(now, 24) : [],
-    items: online
-      ? Array.from({ length: (to - from) / hour }, (_, index) =>
-          samples(from + index * hour, index),
-        ).flat()
-      : [],
+    stale:
+      machine !== undefined && machine.state !== "online" && anchor !== null,
+    latest: anchor !== null ? samples(anchor, lastIndex) : [],
+    items: Array.from({ length: count }, (_, index) =>
+      samples(from + index * hour, index),
+    ).flat(),
   };
 }

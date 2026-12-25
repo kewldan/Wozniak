@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import { useJobs } from "@/lib/api-hooks";
@@ -13,20 +13,25 @@ import {
   advice,
   filterJobs,
   hasOldRun,
+  hostNames,
   issue,
   type Job,
-  type JobSort,
+  jobStates,
   orderJobs,
   type SortKey,
-  sortKeys,
   sortLabels,
   startsDescending,
   stateLabel,
 } from "@/lib/job-view";
-import { parseJobView, sortPatch } from "@/lib/url-state";
+import { parseJobView, resetJobView, sortPatch } from "@/lib/url-state";
 import { useRememberView, useUrlState } from "@/lib/use-url-state";
 import { DeadlineCell } from "./deadline-cell";
-import { JobFilterBar, JobSearch } from "./filter-controls";
+import {
+  ColumnFilter,
+  ColumnHeader,
+  JobSearch,
+  ResetButton,
+} from "./filter-controls";
 import { HostsSummary } from "./hosts-summary";
 import { RowsSkeleton } from "./loading-skeleton";
 import { LongText } from "./long-text";
@@ -52,14 +57,22 @@ const columns: SortKey[] = [
 export function JobsTable() {
   const { data, error, isLoading, mutate, updatedAt } = useJobs();
   const [params, update] = useUrlState();
-  const view = parseJobView(params);
+  const view = parseJobView(params, columns);
   useRememberView("list");
   const all = data?.items ?? [];
+  const hosts = hostNames(all);
+  if (view.host && !hosts.includes(view.host)) hosts.unshift(view.host);
   const shown = orderJobs(filterJobs(all, view), view.sort.key, view.sort.desc);
   const overdue = all.filter((job) => issue(job) && job.state !== "failed");
   const failed = all.filter(
     (job) => job.last_run?.status === "failed" && !hasOldRun(job),
   );
+  const changed =
+    !!view.query ||
+    !!view.state ||
+    !!view.host ||
+    view.sort.key !== "state" ||
+    view.sort.desc !== startsDescending(view.sort.key);
 
   return (
     <div className="registry" data-stale={!!error || undefined}>
@@ -83,29 +96,95 @@ export function JobsTable() {
       )}
       {data && (
         <>
-          <JobFilterBar
-            jobs={all}
-            view={view}
-            sorts={sortKeys}
-            update={update}
-            sortClassName="lg:hidden"
-          />
-          <p className="hint result-count" role="status">
-            Показано {shown.length} из {all.length} · Просрочено:{" "}
-            {overdue.length} · Последний запуск с ошибкой: {failed.length}
-          </p>
+          <div className="result-line">
+            <p className="hint result-count" role="status">
+              Показано {shown.length} из {all.length} · Просрочено:{" "}
+              {overdue.length} · Последний запуск с ошибкой: {failed.length}
+            </p>
+            <ResetButton
+              onClick={() => update(resetJobView)}
+              hidden={!changed}
+            />
+          </div>
           <div className="sheet">
             <table role="table" aria-label="Состояние задач">
-              <thead role="rowgroup" className="sr-only lg:not-sr-only">
+              <thead role="rowgroup">
                 <tr role="row">
-                  {columns.map((key) => (
-                    <SortHeader
-                      key={key}
-                      column={key}
-                      sort={view.sort}
-                      onSort={(sort) => update(sortPatch(sort))}
-                    />
-                  ))}
+                  {columns.map((key) => {
+                    const active = view.sort.key === key;
+                    return (
+                      <th
+                        key={key}
+                        role="columnheader"
+                        scope="col"
+                        aria-sort={
+                          active
+                            ? view.sort.desc
+                              ? "descending"
+                              : "ascending"
+                            : undefined
+                        }
+                      >
+                        <ColumnHeader
+                          label={sortLabels[key]}
+                          active={active}
+                          desc={view.sort.desc}
+                          onSort={() =>
+                            update(
+                              sortPatch({
+                                key,
+                                desc: active
+                                  ? !view.sort.desc
+                                  : startsDescending(key),
+                              }),
+                            )
+                          }
+                          filters={
+                            key === "state" ? (
+                              <>
+                                <ColumnFilter
+                                  column="Состояние"
+                                  value={view.state ?? "all"}
+                                  options={[
+                                    { value: "all", label: "Любое" },
+                                    {
+                                      value: "problems",
+                                      label: "Требуют внимания",
+                                    },
+                                    ...jobStates.map((state) => ({
+                                      value: state,
+                                      label: stateLabel(state),
+                                    })),
+                                  ]}
+                                  onChange={(state) =>
+                                    update({
+                                      state: state === "all" ? null : state,
+                                    })
+                                  }
+                                />
+                                {(hosts.length > 1 || view.host) && (
+                                  <ColumnFilter
+                                    column="Машина"
+                                    value={view.host ?? ""}
+                                    options={[
+                                      { value: "", label: "Любая" },
+                                      ...hosts.map((host) => ({
+                                        value: host,
+                                        label: host,
+                                      })),
+                                    ]}
+                                    onChange={(host) =>
+                                      update({ host: host || null })
+                                    }
+                                  />
+                                )}
+                              </>
+                            ) : undefined
+                          }
+                        />
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <JobRows jobs={shown} />
@@ -121,41 +200,6 @@ export function JobsTable() {
         </>
       )}
     </div>
-  );
-}
-
-function SortHeader({
-  column,
-  sort,
-  onSort,
-}: {
-  column: SortKey;
-  sort: JobSort;
-  onSort: (sort: JobSort) => void;
-}) {
-  const active = sort.key === column;
-  const Arrow = sort.desc ? ArrowDown : ArrowUp;
-  return (
-    <th
-      role="columnheader"
-      scope="col"
-      aria-sort={active ? (sort.desc ? "descending" : "ascending") : undefined}
-    >
-      <button
-        type="button"
-        className="hidden lg:inline-flex"
-        onClick={() =>
-          onSort({
-            key: column,
-            desc: active ? !sort.desc : startsDescending(column),
-          })
-        }
-      >
-        {sortLabels[column]}
-        {active && <Arrow aria-hidden="true" />}
-      </button>
-      <span className="lg:hidden">{sortLabels[column]}</span>
-    </th>
   );
 }
 

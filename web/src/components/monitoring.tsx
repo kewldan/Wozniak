@@ -5,17 +5,35 @@ import { type ReactNode, useState } from "react";
 import { useTimePreferences } from "@/components/display-settings";
 import { StatusPage } from "@/components/status-page";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { describeRequestError } from "@/lib/api-error";
 import { formatClock, formatZone } from "@/lib/format-monitoring";
-import { stateLabel } from "@/lib/job-view";
+import { stateHint, stateLabel } from "@/lib/job-view";
 
 export function StatusBadge({ state }: { state: string }) {
-  return (
-    <span className="state" data-state={state}>
-      <span key={state} className="state-label">
-        {stateLabel(state)}
+  const hint = stateHint(state);
+  if (!hint) {
+    return (
+      <span className="state" data-state={state}>
+        <span key={state} className="state-label">
+          {stateLabel(state)}
+        </span>
       </span>
-    </span>
+    );
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="state" data-state={state} />}>
+        <span key={state} className="state-label">
+          {stateLabel(state)}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
   );
 }
 
