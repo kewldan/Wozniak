@@ -48,7 +48,12 @@ func TestNext(t *testing.T) {
 		{
 			name:  "failure kind changes while down",
 			start: Status{State: apigen.Online, Since: t0},
-			steps: []step{{timeout, 15, apigen.Online, 0}, {timeout, 30, apigen.Unreachable, 15}, {refused, 45, apigen.AgentDown, 45}},
+			steps: []step{{timeout, 15, apigen.Online, 0}, {timeout, 30, apigen.Unreachable, 15}, {refused, 45, apigen.Unreachable, 15}, {refused, 60, apigen.AgentDown, 45}},
+		},
+		{
+			name:  "alternating failure kinds do not flap",
+			start: Status{State: apigen.Online, Since: t0},
+			steps: []step{{refused, 15, apigen.Online, 0}, {timeout, 30, apigen.Unreachable, 15}, {refused, 45, apigen.Unreachable, 15}, {timeout, 60, apigen.Unreachable, 15}, {refused, 75, apigen.Unreachable, 15}},
 		},
 		{
 			name:  "never answered",

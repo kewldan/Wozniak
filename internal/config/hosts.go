@@ -4,13 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"regexp"
 	"strconv"
 	"strings"
 )
-
-var hostNamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 
 type HostSpec struct {
 	Name    string
@@ -20,20 +16,6 @@ type HostSpec struct {
 type hostEntry struct {
 	Name    string `yaml:"name"`
 	Address string `yaml:"address"`
-}
-
-func LoadHostsFile(path string) ([]HostSpec, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read jobs file: %w", err)
-	}
-
-	specs, err := ParseHosts(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-
-	return specs, nil
 }
 
 func ParseHosts(data []byte) ([]HostSpec, error) {
@@ -65,7 +47,7 @@ func (e hostEntry) spec() (HostSpec, error) {
 	if name == "" {
 		return HostSpec{}, errors.New("name is required")
 	}
-	if !hostNamePattern.MatchString(name) {
+	if !ValidHostName(name) {
 		return HostSpec{}, fmt.Errorf("name %q must be a hostname", name)
 	}
 

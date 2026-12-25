@@ -14,7 +14,7 @@ WHERE removed_at IS NULL AND NOT (name = ANY (sqlc.arg(keep_names)::text[]));
 -- name: ListHosts :many
 SELECT * FROM hosts WHERE removed_at IS NULL ORDER BY name;
 
--- name: GetHost :one
+-- name: GetActiveHost :one
 SELECT * FROM hosts WHERE name = $1 AND removed_at IS NULL;
 
 -- name: RecordHostCheck :exec

@@ -2,11 +2,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/kewldan/Wozniak/internal/apigen"
 	"github.com/kewldan/Wozniak/internal/store"
@@ -20,7 +17,7 @@ type HostReader interface {
 func (s *Server) handleListHosts(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.hosts.ListHosts(r.Context())
 	if err != nil {
-		internalError(w, "list hosts", err)
+		storeError(w, r, "list hosts", err)
 		return
 	}
 
@@ -33,19 +30,9 @@ func (s *Server) handleListHosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetHost(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("host")
-
-	row, err := s.hosts.GetHost(r.Context(), name)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeProblem(w, http.StatusNotFound, newProblem("Not found", http.StatusNotFound, apigen.ErrorCodeNotFound, "host "+name+" not found"))
-		return
+	if row, ok := s.findHost(w, r); ok {
+		writeJSON(w, http.StatusOK, hostToAPI(row))
 	}
-	if err != nil {
-		internalError(w, "get host", err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, hostToAPI(row))
 }
 
 func hostToAPI(row store.Host) apigen.Host {

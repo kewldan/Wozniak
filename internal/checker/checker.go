@@ -1,7 +1,11 @@
+// Package checker evaluates all jobs on a timer: it queues alerts and logs
+// state changes caused by time alone.
 package checker
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -9,7 +13,11 @@ import (
 	"github.com/kewldan/Wozniak/internal/store"
 )
 
+// Source evaluates every job at now.
 type Source func(ctx context.Context, now time.Time) ([]store.JobStatus, error)
+
+// Observer queues alerts for the evaluated states.
+type Observer func(ctx context.Context, statuses []store.JobStatus) error
 
 type Change struct {
 	JobID string
@@ -20,15 +28,18 @@ type Change struct {
 
 type Checker struct {
 	source   Source
+	observe  Observer
 	interval time.Duration
 	onChange func(Change)
 	now      func() time.Time
 	last     map[string]monitor.Status
 }
 
-func New(source Source, interval time.Duration, onChange func(Change)) *Checker {
+// New returns a checker. observe is nil when alerts are off.
+func New(source Source, observe Observer, interval time.Duration, onChange func(Change)) *Checker {
 	return &Checker{
 		source:   source,
+		observe:  observe,
 		interval: interval,
 		onChange: onChange,
 		now:      time.Now,
@@ -36,12 +47,35 @@ func New(source Source, interval time.Duration, onChange func(Change)) *Checker 
 	}
 }
 
+// Check runs one iteration. It gives up after one interval so that a stuck
+// query cannot stop the monitoring. Changes are reported even if alerts could
+// not be queued: the next iteration queues them.
 func (c *Checker) Check(ctx context.Context) error {
+	ctx, cancel := context.WithTimeoutCause(ctx, c.interval, fmt.Errorf("gave up after %s", c.interval))
+	defer cancel()
+
 	statuses, err := c.source(ctx, c.now().UTC())
 	if err != nil {
-		return err
+		return withCause(ctx, err)
 	}
+	c.report(statuses)
 
+	if c.observe != nil {
+		if err := c.observe(ctx, statuses); err != nil {
+			return withCause(ctx, fmt.Errorf("queue notifications: %w", err))
+		}
+	}
+	return nil
+}
+
+func withCause(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
+		return fmt.Errorf("%w: %w", cause, err)
+	}
+	return err
+}
+
+func (c *Checker) report(statuses []store.JobStatus) {
 	seen := make(map[string]bool, len(statuses))
 	for _, s := range statuses {
 		seen[s.Job.ID] = true
@@ -63,7 +97,6 @@ func (c *Checker) Check(ctx context.Context) error {
 			delete(c.last, id)
 		}
 	}
-	return nil
 }
 
 func (c *Checker) Run(ctx context.Context) {

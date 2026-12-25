@@ -9,8 +9,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
+	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kewldan/Wozniak/internal/agentapi"
@@ -53,7 +57,12 @@ func (p *Prober) Probe(ctx context.Context, address string) Result {
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/healthz", nil)
+	// An error on an open connection still means that the machine answered.
+	var connected atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
+	req, err := http.NewRequestWithContext(traced, http.MethodGet, "http://"+address+"/healthz", nil)
 	if err != nil {
 		return Result{State: apigen.Unreachable, Error: "invalid address"}
 	}
@@ -62,7 +71,7 @@ func (p *Prober) Probe(ctx context.Context, address string) Result {
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return classify(err, p.timeout)
+		return classify(err, p.timeout, connected.Load())
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -82,13 +91,13 @@ func (p *Prober) Probe(ctx context.Context, address string) Result {
 	err = json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(&answer)
 	if err != nil || answer.Host == nil || answer.Version == nil || answer.StartedAt.IsZero() || answer.AgentTime.IsZero() {
 		if ctx.Err() != nil {
-			return classify(ctx.Err(), p.timeout)
+			return classify(ctx.Err(), p.timeout, true)
 		}
 		return Result{State: apigen.AgentDown, Error: "agent sent an invalid answer"}
 	}
 	return Result{State: apigen.Online, Samples: p.scrapeMetrics(ctx, address), Health: agentapi.AgentHealth{
 		Host:      *answer.Host,
-		Version:   truncate(*answer.Version, maxVersionLength),
+		Version:   cleanVersion(*answer.Version),
 		StartedAt: answer.StartedAt,
 		AgentTime: answer.AgentTime,
 	}}
@@ -121,7 +130,7 @@ func (p *Prober) scrapeMetrics(ctx context.Context, address string) []hostmetric
 	return samples
 }
 
-func classify(err error, timeout time.Duration) Result {
+func classify(err error, timeout time.Duration, connected bool) Result {
 	var dnsErr *net.DNSError
 	var netErr net.Error
 	switch {
@@ -135,6 +144,10 @@ func classify(err error, timeout time.Duration) Result {
 		return Result{State: apigen.Unreachable, Error: "no route to host"}
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
 		return Result{State: apigen.Unreachable, Error: fmt.Sprintf("no answer within %s", formatSeconds(timeout))}
+	case connected && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)):
+		return Result{State: apigen.AgentDown, Error: "connection closed without an answer"}
+	case connected:
+		return Result{State: apigen.AgentDown, Error: "agent sent an invalid answer"}
 	default:
 		return Result{State: apigen.Unreachable, Error: "network error"}
 	}
@@ -144,9 +157,16 @@ func formatSeconds(d time.Duration) string {
 	return fmt.Sprintf("%g s", d.Seconds())
 }
 
-func truncate(value string, limit int) string {
-	if utf8.RuneCountInString(value) <= limit {
+// cleanVersion makes the value storable: PostgreSQL text rejects NUL.
+func cleanVersion(value string) string {
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, value)
+	if utf8.RuneCountInString(value) <= maxVersionLength {
 		return value
 	}
-	return string([]rune(value)[:limit])
+	return string([]rune(value)[:maxVersionLength])
 }

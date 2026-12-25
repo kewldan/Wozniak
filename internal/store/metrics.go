@@ -87,7 +87,7 @@ func samplesFor(row Run, res *ResourceUsage) []InsertRunSamplesParams {
 	var prev ResourceSample
 	for _, s := range res.Samples {
 		out = append(out, InsertRunSamplesParams{
-			At:         origin.Add(time.Duration(s.OffsetMs) * time.Millisecond),
+			At:         origin.Add(milliseconds(s.OffsetMs)),
 			RunID:      row.RunID,
 			JobID:      row.JobID,
 			OffsetMs:   s.OffsetMs,
@@ -106,9 +106,23 @@ func sampleOrigin(row Run) time.Time {
 	}
 	var duration time.Duration
 	if row.ReportedDurationMs != nil {
-		duration = time.Duration(*row.ReportedDurationMs) * time.Millisecond
+		duration = milliseconds(*row.ReportedDurationMs)
 	}
 	return row.FinishReceivedAt.Add(-duration)
+}
+
+// Reported values come from clients. Cap them instead of letting the
+// conversion to nanoseconds overflow into a wrong sign.
+const maxReportedSpan = 10 * 365 * 24 * time.Hour
+
+func milliseconds(ms int64) time.Duration {
+	if ms <= 0 {
+		return 0
+	}
+	if ms > maxReportedSpan.Milliseconds() {
+		return maxReportedSpan
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 func cpuPercent(prev, cur ResourceSample) float64 {
@@ -119,10 +133,11 @@ func cpuPercent(prev, cur ResourceSample) float64 {
 	return float64(cur.CPUTimeMs-prev.CPUTimeMs) / float64(elapsed) * 100
 }
 
+// RunMetrics returns ErrRunNotFound for unknown runs and runs of removed jobs.
 func (q *Queries) RunMetrics(
 	ctx context.Context, runID uuid.UUID,
 ) (RunMetrics, error) {
-	run, err := q.GetRun(ctx, runID)
+	run, err := q.GetActiveRun(ctx, runID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RunMetrics{}, ErrRunNotFound
 	}

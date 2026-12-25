@@ -119,6 +119,26 @@ func TestLoadConfig(t *testing.T) {
 			wantErr: []string{envAgentPoll},
 		},
 		{
+			name:    "token with a trailing space",
+			env:     map[string]string{envDatabaseURL: databaseURL, envToken: token + " "},
+			wantErr: []string{envToken, "spaces"},
+		},
+		{
+			name:    "agent token with a carriage return",
+			env:     map[string]string{envDatabaseURL: databaseURL, envToken: token, envAgentToken: token + "\r"},
+			wantErr: []string{envAgentToken, "spaces"},
+		},
+		{
+			name:    "example token",
+			env:     map[string]string{envDatabaseURL: databaseURL, envToken: "change-me-to-a-random-32-byte-hex-value"},
+			wantErr: []string{envToken, "example value"},
+		},
+		{
+			name:    "example agent token",
+			env:     map[string]string{envDatabaseURL: databaseURL, envToken: token, envAgentToken: "change-me-to-another-random-32-byte-hex-value"},
+			wantErr: []string{envAgentToken, "example value"},
+		},
+		{
 			name: "every problem",
 			env: map[string]string{
 				envListenAddr: "8080",
@@ -140,6 +160,11 @@ func TestLoadConfig(t *testing.T) {
 				for _, name := range tt.wantErr {
 					if !strings.Contains(err.Error(), name) {
 						t.Errorf("LoadConfig() error = %q, want it to mention %s", err, name)
+					}
+				}
+				for _, name := range []string{envToken, envAgentToken} {
+					if value := strings.TrimSpace(tt.env[name]); value != "" && strings.Contains(err.Error(), value) {
+						t.Errorf("LoadConfig() error contains the value of %s", name)
 					}
 				}
 				return

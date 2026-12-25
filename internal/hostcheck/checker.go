@@ -1,3 +1,4 @@
+// Package hostcheck polls the agents of the configured machines.
 package hostcheck
 
 import (
@@ -5,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +15,9 @@ import (
 	"github.com/kewldan/Wozniak/internal/hostmetrics"
 	"github.com/kewldan/Wozniak/internal/store"
 )
+
+// storeTimeout limits all database work of one iteration.
+const storeTimeout = 10 * time.Second
 
 type Store interface {
 	ListHosts(ctx context.Context) ([]store.Host, error)
@@ -38,6 +43,8 @@ type Checker struct {
 	onChange func(Change)
 	now      func() time.Time
 	status   map[string]Status
+	// misnamed remembers which other hostname a machine answered with.
+	misnamed map[string]string
 }
 
 func New(hosts []config.HostSpec, s Store, probe ProbeFunc, interval time.Duration, onChange func(Change)) *Checker {
@@ -48,6 +55,7 @@ func New(hosts []config.HostSpec, s Store, probe ProbeFunc, interval time.Durati
 		interval: interval,
 		onChange: onChange,
 		now:      time.Now,
+		misnamed: make(map[string]string),
 	}
 }
 
@@ -76,20 +84,27 @@ func (c *Checker) Check(ctx context.Context) error {
 		return err
 	}
 
+	storeCtx, cancel := context.WithTimeoutCause(ctx, storeTimeout, fmt.Errorf("database work gave up after %s", storeTimeout))
+	defer cancel()
+
 	var problems []error
 	for i, host := range c.hosts {
 		prev := c.status[host.Name]
 		obs := observed[i]
 		next := Next(prev, obs.result, obs.at)
+		c.checkName(host, obs.result)
 		// Commit samples before publishing the poll timestamp. Otherwise a
 		// reader can briefly see the new poll with the previous scrape.
 		if len(obs.result.Samples) > 0 {
-			if err := c.store.RecordHostSamples(ctx, host.Name, obs.at, obs.result.Samples); err != nil {
+			if err := c.store.RecordHostSamples(storeCtx, host.Name, obs.at, obs.result.Samples); err != nil {
 				problems = append(problems, fmt.Errorf("record metrics of host %s: %w", host.Name, err))
 			}
 		}
-		if err := c.store.RecordHostCheck(ctx, record(host.Name, next, obs)); err != nil {
+		if err := c.store.RecordHostCheck(storeCtx, record(host.Name, next, obs)); err != nil {
 			problems = append(problems, fmt.Errorf("record check of host %s: %w", host.Name, err))
+			// The change is reported once it is stored, but the failures count.
+			next.State, next.Since = prev.State, prev.Since
+			c.status[host.Name] = next
 			continue
 		}
 		c.status[host.Name] = next
@@ -97,10 +112,32 @@ func (c *Checker) Check(ctx context.Context) error {
 			c.onChange(Change{Host: host.Name, From: prev.State, To: next.State, Since: next.Since, Error: obs.result.Error})
 		}
 	}
+	if cause := context.Cause(storeCtx); cause != nil && len(problems) > 0 {
+		problems = append(problems, cause)
+	}
 	return errors.Join(problems...)
 }
 
+// checkName warns when the address in the configuration leads to an agent of
+// another machine: its health and metrics would be shown under a wrong name.
+func (c *Checker) checkName(host config.HostSpec, result Result) {
+	if !result.OK() {
+		return
+	}
+	got := result.Health.Host
+	if got == "" || strings.EqualFold(got, host.Name) {
+		delete(c.misnamed, host.Name)
+		return
+	}
+	if c.misnamed[host.Name] != got {
+		c.misnamed[host.Name] = got
+		log.Printf("host %s: its agent reports hostname %q, check name and address in the hosts section", host.Name, got)
+	}
+}
+
 func (c *Checker) load(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
+	defer cancel()
 	rows, err := c.store.ListHosts(ctx)
 	if err != nil {
 		return fmt.Errorf("load hosts: %w", err)

@@ -16,44 +16,61 @@ type JobView struct {
 	WeeklySuccessPercent *float64
 }
 
+const (
+	weeklyWindow = 7 * 24 * time.Hour
+	medianWindow = 90 * 24 * time.Hour
+)
+
+// JobViews reads states, latest runs and rates from one database snapshot.
 func (q *Queries) JobViews(ctx context.Context, now time.Time) ([]JobView, error) {
-	statuses, err := q.JobStatuses(ctx, now)
-	if err != nil {
-		return nil, err
-	}
-
-	latest, err := q.ListLatestRuns(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list latest runs: %w", err)
-	}
-
-	byJob := make(map[string]Run, len(latest))
-	for _, run := range latest {
-		byJob[run.JobID] = run
-	}
-
-	rates, err := q.WeeklySuccessRates(ctx, WeeklySuccessRatesParams{
-		RangeFrom: now.Add(-7 * 24 * time.Hour), RangeTo: now,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("weekly success rates: %w", err)
-	}
-	weekly := make(map[string]*float64, len(rates))
-	for _, rate := range rates {
-		weekly[rate.JobID] = &rate.Percent
-	}
-
-	views := make([]JobView, 0, len(statuses))
-	for _, status := range statuses {
-		view := JobView{Status: status, WeeklySuccessPercent: weekly[status.Job.ID]}
-		if run, ok := byJob[status.Job.ID]; ok {
-			last := run
-			view.LastRun = &last
+	var views []JobView
+	err := q.snapshot(ctx, func(q *Queries) error {
+		jobs, runs, err := q.stateInputs(ctx)
+		if err != nil {
+			return err
 		}
-		views = append(views, view)
-	}
+		rates, err := q.WeeklySuccessRates(ctx, WeeklySuccessRatesParams{RangeFrom: now.Add(-weeklyWindow), RangeTo: now})
+		if err != nil {
+			return fmt.Errorf("weekly success rates: %w", err)
+		}
+		weekly := make(map[string]*float64, len(rates))
+		for _, rate := range rates {
+			weekly[rate.JobID] = &rate.Percent
+		}
+		views = make([]JobView, 0, len(jobs))
+		for _, job := range jobs {
+			status, last := evaluate(job, runs[job.ID], now)
+			views = append(views, JobView{Status: status, LastRun: last, WeeklySuccessPercent: weekly[job.ID]})
+		}
+		return nil
+	})
+	return views, err
+}
 
-	return views, nil
+// JobView is JobViews for one job. It returns ErrJobNotFound for a job that
+// is unknown or removed.
+func (q *Queries) JobView(ctx context.Context, id string, now time.Time) (JobView, error) {
+	var view JobView
+	err := q.snapshot(ctx, func(q *Queries) error {
+		job, err := q.PanelJob(ctx, id)
+		if err != nil {
+			return err
+		}
+		runs, err := q.ListStateRunsForJob(ctx, id)
+		if err != nil {
+			return fmt.Errorf("list state runs: %w", err)
+		}
+		rates, err := q.JobWeeklySuccessRate(ctx, JobWeeklySuccessRateParams{JobID: id, RangeFrom: now.Add(-weeklyWindow), RangeTo: now})
+		if err != nil {
+			return fmt.Errorf("weekly success rate: %w", err)
+		}
+		view.Status, view.LastRun = evaluate(job, runs, now)
+		if len(rates) > 0 {
+			view.WeeklySuccessPercent = &rates[0]
+		}
+		return nil
+	})
+	return view, err
 }
 
 func (q *Queries) PanelJob(ctx context.Context, id string) (Job, error) {
@@ -72,12 +89,13 @@ func (q *Queries) PanelRun(ctx context.Context, id uuid.UUID) (Run, error) {
 	return run, err
 }
 
-// MedianDuration uses the same complete runs that expose duration_ms in the panel.
+// MedianDuration covers runs of the last 90 days that expose duration_ms in the panel.
 func (q *Queries) MedianDuration(ctx context.Context, jobID string) (*float64, error) {
 	var median *float64
 	err := q.db.QueryRow(ctx, `
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY reported_duration_ms)
 FROM runs
-WHERE job_id = $1 AND start_received_at IS NOT NULL AND finish_received_at IS NOT NULL`, jobID).Scan(&median)
+WHERE job_id = $1 AND start_received_at IS NOT NULL AND finish_received_at >= $2`,
+		jobID, time.Now().Add(-medianWindow)).Scan(&median)
 	return median, err
 }

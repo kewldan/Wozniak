@@ -67,9 +67,10 @@ type Job struct {
 }
 
 type JobNotificationState struct {
-	JobID      string    `json:"job_id"`
-	Problem    *string   `json:"problem"`
-	ObservedAt time.Time `json:"observed_at"`
+	JobID        string     `json:"job_id"`
+	Problem      *string    `json:"problem"`
+	ObservedAt   time.Time  `json:"observed_at"`
+	ProblemSince *time.Time `json:"problem_since"`
 }
 
 type Run struct {
@@ -124,9 +125,14 @@ type RunSamplesHourly struct {
 }
 
 type TelegramOutbox struct {
-	ID                int64      `json:"id"`
-	JobID             string     `json:"job_id"`
-	Status            string     `json:"status"`
-	ReadyAt           time.Time  `json:"ready_at"`
-	DispatchStartedAt *time.Time `json:"dispatch_started_at"`
+	ID                  int64      `json:"id"`
+	JobID               string     `json:"job_id"`
+	Status              string     `json:"status"`
+	ReadyAt             time.Time  `json:"ready_at"`
+	DispatchStartedAt   *time.Time `json:"dispatch_started_at"`
+	Since               *time.Time `json:"since"`
+	RunID               *uuid.UUID `json:"run_id"`
+	ExitCode            *int16     `json:"exit_code"`
+	UnsentAttempts      int32      `json:"unsent_attempts"`
+	UnconfirmedAttempts int32      `json:"unconfirmed_attempts"`
 }

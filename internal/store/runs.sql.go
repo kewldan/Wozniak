@@ -12,6 +12,34 @@ import (
 	"github.com/google/uuid"
 )
 
+const getActiveRun = `-- name: GetActiveRun :one
+SELECT runs.run_id, runs.job_id, runs.first_seen_at, runs.start_received_at, runs.start_occurred_at, runs.start_host, runs.start_message, runs.finish_received_at, runs.finish_occurred_at, runs.finish_host, runs.finish_message, runs.exit_code, runs.reported_duration_ms, runs.late FROM runs JOIN jobs ON jobs.id = runs.job_id
+WHERE runs.run_id = $1 AND jobs.removed_at IS NULL
+`
+
+// Runs of removed jobs are hidden.
+func (q *Queries) GetActiveRun(ctx context.Context, runID uuid.UUID) (Run, error) {
+	row := q.db.QueryRow(ctx, getActiveRun, runID)
+	var i Run
+	err := row.Scan(
+		&i.RunID,
+		&i.JobID,
+		&i.FirstSeenAt,
+		&i.StartReceivedAt,
+		&i.StartOccurredAt,
+		&i.StartHost,
+		&i.StartMessage,
+		&i.FinishReceivedAt,
+		&i.FinishOccurredAt,
+		&i.FinishHost,
+		&i.FinishMessage,
+		&i.ExitCode,
+		&i.ReportedDurationMs,
+		&i.Late,
+	)
+	return i, err
+}
+
 const getRun = `-- name: GetRun :one
 SELECT run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs WHERE run_id = $1
 `
@@ -38,13 +66,50 @@ func (q *Queries) GetRun(ctx context.Context, runID uuid.UUID) (Run, error) {
 	return i, err
 }
 
-const listLatestRuns = `-- name: ListLatestRuns :many
-SELECT DISTINCT ON (job_id) run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs
-ORDER BY job_id, first_seen_at DESC, run_id DESC
+const listRunsNewestFirst = `-- name: ListRunsNewestFirst :many
+SELECT runs.run_id, runs.job_id, runs.first_seen_at, runs.start_received_at, runs.start_occurred_at, runs.start_host, runs.start_message, runs.finish_received_at, runs.finish_occurred_at, runs.finish_host, runs.finish_message, runs.exit_code, runs.reported_duration_ms, runs.late FROM runs JOIN jobs ON jobs.id = runs.job_id
+CROSS JOIN LATERAL (SELECT
+  runs.start_received_at + make_interval(secs =>
+    jobs.max_duration_seconds::double precision + jobs.finish_grace_seconds::double precision)
+  < $1::timestamptz AS yes) AS overdue
+WHERE runs.job_id = $2
+  AND (runs.first_seen_at, runs.run_id) < (
+    coalesce($3::timestamptz, 'infinity'::timestamptz),
+    coalesce($4::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+  AND ($5::text IS NULL OR $5::text = CASE
+    WHEN runs.finish_received_at IS NOT NULL AND runs.exit_code = 0 THEN 'succeeded'
+    WHEN runs.finish_received_at IS NOT NULL THEN 'failed'
+    WHEN overdue.yes THEN 'finish_overdue'
+    ELSE 'running' END)
+  AND ($6::boolean IS NULL OR $6::boolean = CASE
+    WHEN runs.finish_received_at IS NOT NULL THEN runs.late
+    ELSE overdue.yes END)
+ORDER BY runs.first_seen_at DESC, runs.run_id DESC
+LIMIT $7
 `
 
-func (q *Queries) ListLatestRuns(ctx context.Context) ([]Run, error) {
-	rows, err := q.db.Query(ctx, listLatestRuns)
+type ListRunsNewestFirstParams struct {
+	Now          time.Time  `json:"now"`
+	JobID        string     `json:"job_id"`
+	BeforeSeenAt *time.Time `json:"before_seen_at"`
+	BeforeRunID  *uuid.UUID `json:"before_run_id"`
+	Status       *string    `json:"status"`
+	Late         *bool      `json:"late"`
+	RowLimit     int32      `json:"row_limit"`
+}
+
+// Pass the last row as the cursor. The coalesced bounds keep the keyset condition usable as an
+// index condition in generic plans too. The filters repeat monitor.EvaluateRun.
+func (q *Queries) ListRunsNewestFirst(ctx context.Context, arg ListRunsNewestFirstParams) ([]Run, error) {
+	rows, err := q.db.Query(ctx, listRunsNewestFirst,
+		arg.Now,
+		arg.JobID,
+		arg.BeforeSeenAt,
+		arg.BeforeRunID,
+		arg.Status,
+		arg.Late,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -78,29 +143,48 @@ func (q *Queries) ListLatestRuns(ctx context.Context) ([]Run, error) {
 	return items, nil
 }
 
-const listRunsByJob = `-- name: ListRunsByJob :many
-SELECT run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs
-WHERE job_id = $1
-  AND ($2::timestamptz IS NULL
-    OR (first_seen_at, run_id)
-      < ($2::timestamptz, $3::uuid))
-ORDER BY first_seen_at DESC, run_id DESC
-LIMIT $4
+const listRunsOldestFirst = `-- name: ListRunsOldestFirst :many
+SELECT runs.run_id, runs.job_id, runs.first_seen_at, runs.start_received_at, runs.start_occurred_at, runs.start_host, runs.start_message, runs.finish_received_at, runs.finish_occurred_at, runs.finish_host, runs.finish_message, runs.exit_code, runs.reported_duration_ms, runs.late FROM runs JOIN jobs ON jobs.id = runs.job_id
+CROSS JOIN LATERAL (SELECT
+  runs.start_received_at + make_interval(secs =>
+    jobs.max_duration_seconds::double precision + jobs.finish_grace_seconds::double precision)
+  < $1::timestamptz AS yes) AS overdue
+WHERE runs.job_id = $2
+  AND (runs.first_seen_at, runs.run_id) > (
+    coalesce($3::timestamptz, '-infinity'::timestamptz),
+    coalesce($4::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
+  AND ($5::text IS NULL OR $5::text = CASE
+    WHEN runs.finish_received_at IS NOT NULL AND runs.exit_code = 0 THEN 'succeeded'
+    WHEN runs.finish_received_at IS NOT NULL THEN 'failed'
+    WHEN overdue.yes THEN 'finish_overdue'
+    ELSE 'running' END)
+  AND ($6::boolean IS NULL OR $6::boolean = CASE
+    WHEN runs.finish_received_at IS NOT NULL THEN runs.late
+    ELSE overdue.yes END)
+ORDER BY runs.first_seen_at ASC, runs.run_id ASC
+LIMIT $7
 `
 
-type ListRunsByJobParams struct {
+type ListRunsOldestFirstParams struct {
+	Now          time.Time  `json:"now"`
 	JobID        string     `json:"job_id"`
 	BeforeSeenAt *time.Time `json:"before_seen_at"`
 	BeforeRunID  *uuid.UUID `json:"before_run_id"`
+	Status       *string    `json:"status"`
+	Late         *bool      `json:"late"`
 	RowLimit     int32      `json:"row_limit"`
 }
 
-// Newest first. Pass the last row's first_seen_at and run_id as the cursor.
-func (q *Queries) ListRunsByJob(ctx context.Context, arg ListRunsByJobParams) ([]Run, error) {
-	rows, err := q.db.Query(ctx, listRunsByJob,
+// Pass the last row as the cursor. The coalesced bounds keep the keyset condition usable as an
+// index condition in generic plans too. The filters repeat monitor.EvaluateRun.
+func (q *Queries) ListRunsOldestFirst(ctx context.Context, arg ListRunsOldestFirstParams) ([]Run, error) {
+	rows, err := q.db.Query(ctx, listRunsOldestFirst,
+		arg.Now,
 		arg.JobID,
 		arg.BeforeSeenAt,
 		arg.BeforeRunID,
+		arg.Status,
+		arg.Late,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -137,17 +221,19 @@ func (q *Queries) ListRunsByJob(ctx context.Context, arg ListRunsByJobParams) ([
 }
 
 const listStateRuns = `-- name: ListStateRuns :many
-SELECT run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM (
-  (SELECT DISTINCT ON (job_id) run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs
-    ORDER BY job_id, first_seen_at DESC, run_id DESC)
+SELECT run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs WHERE run_id IN (
+  SELECT (SELECT seen.run_id FROM runs AS seen WHERE seen.job_id = jobs.id
+    ORDER BY seen.first_seen_at DESC, seen.run_id DESC LIMIT 1)
+  FROM jobs WHERE jobs.removed_at IS NULL
   UNION
-  (SELECT DISTINCT ON (job_id) run_id, job_id, first_seen_at, start_received_at, start_occurred_at, start_host, start_message, finish_received_at, finish_occurred_at, finish_host, finish_message, exit_code, reported_duration_ms, late FROM runs
-    ORDER BY job_id,
-      coalesce(start_received_at, finish_received_at) DESC, run_id DESC)
-) AS state_runs
+  SELECT (SELECT active.run_id FROM runs AS active WHERE active.job_id = jobs.id
+    ORDER BY coalesce(active.start_received_at, active.finish_received_at) DESC, active.run_id DESC LIMIT 1)
+  FROM jobs WHERE jobs.removed_at IS NULL
+)
 ORDER BY job_id, first_seen_at, run_id
 `
 
+// For every job: the run seen last and the run active last, one index probe each.
 func (q *Queries) ListStateRuns(ctx context.Context) ([]Run, error) {
 	rows, err := q.db.Query(ctx, listStateRuns)
 	if err != nil {

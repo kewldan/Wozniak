@@ -10,17 +10,17 @@ import (
 
 const bearerScheme = "Bearer"
 
-func (s *Server) requireToken(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) requireToken(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r.Header.Get("Authorization"))
 		if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
 			w.Header().Set("WWW-Authenticate", bearerScheme)
-			writeProblem(w, http.StatusUnauthorized, newProblem("Unauthorized", http.StatusUnauthorized, apigen.ErrorCodeUnauthorized, "missing or invalid bearer token"))
+			s.rejectEvent(w, r, "", newProblem("Unauthorized", http.StatusUnauthorized, apigen.ErrorCodeUnauthorized, "missing or invalid bearer token"))
 			return
 		}
 
-		next.ServeHTTP(w, r)
-	})
+		next(w, r)
+	}
 }
 
 func bearerToken(header string) (string, bool) {

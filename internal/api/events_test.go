@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -470,6 +471,36 @@ func TestEventRejectsTextPostgresCannotStore(t *testing.T) {
 			body:     strings.Replace(finishBody, "pg_dump", `pg\u0000dump`, 1),
 			wantCode: apigen.ErrorCodeValidationFailed,
 		},
+		{
+			name:     "high surrogate alone",
+			body:     strings.Replace(finishBody, "pg_dump", `\ud800`, 1),
+			wantCode: apigen.ErrorCodeValidationFailed,
+		},
+		{
+			name:     "high surrogate before another escape",
+			body:     strings.Replace(finishBody, "pg_dump", `\ud800\u0041`, 1),
+			wantCode: apigen.ErrorCodeValidationFailed,
+		},
+		{
+			name:     "low surrogate alone",
+			body:     strings.Replace(finishBody, "pg_dump", `\udc00`, 1),
+			wantCode: apigen.ErrorCodeValidationFailed,
+		},
+		{
+			name:     "number too large in an unknown field",
+			body:     withUnknownField("1e999999"),
+			wantCode: apigen.ErrorCodeValidationFailed,
+		},
+		{
+			name:     "number too small in an unknown field",
+			body:     withUnknownField("1e-999999"),
+			wantCode: apigen.ErrorCodeValidationFailed,
+		},
+		{
+			name:     "deep nesting in an unknown field",
+			body:     withUnknownField(strings.Repeat("[", 5000) + strings.Repeat("]", 5000)),
+			wantCode: apigen.ErrorCodeValidationFailed,
+		},
 	}
 
 	for _, tt := range tests {
@@ -511,5 +542,61 @@ func TestEventNormalizesBlankHost(t *testing.T) {
 		if recorder.inputs[0].Host != nil {
 			t.Error("blank host persisted")
 		}
+	}
+}
+
+func withUnknownField(value string) string {
+	return strings.Replace(startBody, `"type": "start",`, `"type": "start", "future": `+value+`,`, 1)
+}
+
+func TestEventAcceptsUnusualButStorableText(t *testing.T) {
+	for _, body := range []string{
+		strings.Replace(finishBody, "pg_dump", `\ud83d\ude00 \\ud800 \\u0000`, 1),
+		withUnknownField(`{"n": [1e100, -0.5E-3, 12345678901234567890], "s": null}`),
+	} {
+		if rec := postEvent(t, &fakeRecorder{}, body); rec.Code != http.StatusCreated {
+			t.Errorf("status = %d, body = %s", rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestEventFieldErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		fields     []string
+	}{
+		{"every field missing", `{}`, []string{"type", "job_id", "run_id", "occurred_at"}},
+		{"null body", `null`, []string{"type", "job_id", "run_id", "occurred_at"}},
+		{"bad run id", strings.Replace(startBody, testRunID, "nope", 1), []string{"run_id"}},
+		{"wrong types", strings.Replace(startBody, `"vm-01"`, `7`, 1), []string{"host"}},
+		{"missing finish fields", strings.Replace(startBody, `"start"`, `"finish"`, 1), []string{"exit_code", "duration_ms"}},
+		{"exit code", strings.Replace(finishBody, `"exit_code": 2`, `"exit_code": 256`, 1), []string{"exit_code"}},
+		{"duration", strings.Replace(finishBody, "161495", "9223372036854775807", 1), []string{"duration_ms"}},
+		{"year 10000 in UTC", strings.Replace(startBody, "2026-11-20T03:00:00.412Z", "9999-12-31T23:59:59-23:59", 1), []string{"occurred_at"}},
+		{"year 0", strings.Replace(startBody, "2026-11-20T03:00:00.412Z", "0000-06-01T00:00:00Z", 1), []string{"occurred_at"}},
+		{"long message", strings.Replace(finishBody, "pg_dump", strings.Repeat("ы", 1025), 1), []string{"message"}},
+		{"bad sample", finishWithResources(`{"cpu_time_ms":1,"peak_rss_bytes":1,"sample_interval_ms":5000,"samples":[{}]}`), []string{"resources.samples[0]"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := &fakeRecorder{}
+			rec := postEvent(t, recorder, tt.body)
+			problem := decode[apigen.Problem](t, rec)
+			if rec.Code != http.StatusBadRequest || problem.Code != apigen.ErrorCodeValidationFailed || problem.Errors == nil {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+			}
+			var got []string
+			for _, e := range *problem.Errors {
+				got = append(got, e.Field)
+			}
+			if !slices.Equal(got, tt.fields) {
+				t.Errorf("fields = %v, want %v", got, tt.fields)
+			}
+			if problem.Detail == nil || !strings.Contains(*problem.Detail, tt.fields[0]) {
+				t.Errorf("detail = %v, want it to name the field for jobrun logs", problem.Detail)
+			}
+			if len(recorder.inputs) != 0 {
+				t.Error("rejected event must not be stored")
+			}
+		})
 	}
 }

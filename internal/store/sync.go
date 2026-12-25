@@ -29,8 +29,13 @@ func SyncJobs(ctx context.Context, pool *pgxpool.Pool, specs []config.JobSpec) (
 	queries := New(tx)
 	keepIDs := make([]string, 0, len(specs))
 
+	// Before the upsert clears removed_at of returning jobs.
+	if err := queries.forgetRemovedJobs(ctx); err != nil {
+		return 0, err
+	}
+
 	for _, spec := range specs {
-		_, err := queries.UpsertJob(ctx, UpsertJobParams{
+		err := queries.UpsertJob(ctx, UpsertJobParams{
 			ID:                   spec.ID,
 			Name:                 spec.Name,
 			StartIntervalSeconds: int32(spec.StartInterval / time.Second),
@@ -53,12 +58,27 @@ func SyncJobs(ctx context.Context, pool *pgxpool.Pool, specs []config.JobSpec) (
 	if err != nil {
 		return 0, fmt.Errorf("remove jobs: %w", err)
 	}
+	if err := queries.forgetRemovedJobs(ctx); err != nil {
+		return 0, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit jobs sync: %w", err)
 	}
 
 	return removed, nil
+}
+
+// forgetRemovedJobs drops the alert state and waiting alerts of removed jobs:
+// monitoring starts over if they come back.
+func (q *Queries) forgetRemovedJobs(ctx context.Context) error {
+	if err := q.ForgetRemovedJobStates(ctx); err != nil {
+		return fmt.Errorf("forget notification states of removed jobs: %w", err)
+	}
+	if err := q.ForgetRemovedJobMessages(ctx); err != nil {
+		return fmt.Errorf("forget notifications of removed jobs: %w", err)
+	}
+	return nil
 }
 
 func SyncHosts(ctx context.Context, pool *pgxpool.Pool, specs []config.HostSpec) (int64, error) {

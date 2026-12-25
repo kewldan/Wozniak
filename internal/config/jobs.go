@@ -7,7 +7,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,8 +20,6 @@ const (
 )
 
 const maxJobDuration = math.MaxInt32 * time.Second
-
-var jobIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type JobSpec struct {
 	ID            string
@@ -58,18 +55,29 @@ type jobEntry struct {
 	FinishGrace   string `yaml:"finish_grace"`
 }
 
-func LoadJobsFile(path string) ([]JobSpec, error) {
+// File is the content of the jobs file.
+type File struct {
+	Jobs  []JobSpec
+	Hosts []HostSpec
+}
+
+// LoadFile reads the file once, so jobs and hosts come from the same version.
+func LoadFile(path string) (File, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read jobs file: %w", err)
+		return File{}, fmt.Errorf("read jobs file: %w", err)
 	}
 
-	specs, err := ParseJobs(data)
+	jobs, err := ParseJobs(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	hosts, err := ParseHosts(data)
+	if err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 
-	return specs, nil
+	return File{Jobs: jobs, Hosts: hosts}, nil
 }
 
 func decodeFile(data []byte) (jobsFile, error) {
@@ -81,6 +89,12 @@ func decodeFile(data []byte) (jobsFile, error) {
 		if errors.Is(err, io.EOF) {
 			return jobsFile{}, nil
 		}
+		return jobsFile{}, fmt.Errorf("parse yaml: %w", err)
+	}
+	// Without this check everything after a stray "---" would be ignored.
+	if err := decoder.Decode(new(yaml.Node)); err == nil {
+		return jobsFile{}, errors.New(`file must contain a single YAML document, remove the extra "---"`)
+	} else if !errors.Is(err, io.EOF) {
 		return jobsFile{}, fmt.Errorf("parse yaml: %w", err)
 	}
 	return file, nil
@@ -124,7 +138,7 @@ func (e jobEntry) spec(defaults graces) (JobSpec, error) {
 	if id == "" {
 		return JobSpec{}, errors.New("id is required")
 	}
-	if !jobIDPattern.MatchString(id) {
+	if !ValidJobID(id) {
 		return JobSpec{}, fmt.Errorf("id %q must match %q", id, jobIDPattern.String())
 	}
 

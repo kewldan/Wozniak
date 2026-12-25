@@ -2,11 +2,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/kewldan/Wozniak/internal/apigen"
 	"github.com/kewldan/Wozniak/internal/store"
@@ -20,28 +17,23 @@ type HostMetricsReader interface {
 func (s *Server) handleHostMetrics(w http.ResponseWriter, r *http.Request) {
 	size, from, to, err := metricsRange(r, time.Now().UTC(), 24*time.Hour)
 	if err != nil {
-		badQuery(w, err.Error())
+		badQuery(w, err)
+		return
+	}
+	machine, ok := s.findHost(w, r)
+	if !ok {
 		return
 	}
 	ctx := r.Context()
-	host := r.PathValue("host")
-	machine, err := s.hosts.GetHost(ctx, host)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeProblem(w, http.StatusNotFound, newProblem("Not found", http.StatusNotFound, apigen.ErrorCodeNotFound, "host "+host+" not found"))
-		} else {
-			internalError(w, "get host", err)
-		}
-		return
-	}
+	host := machine.Name
 	latest, err := s.hostMetrics.LatestHostMetrics(ctx, host)
 	if err != nil {
-		internalError(w, "latest host metrics", err)
+		storeError(w, r, "latest host metrics", err)
 		return
 	}
 	points, err := s.hostMetrics.HostMetricHistory(ctx, host, size, from, to)
 	if err != nil {
-		internalError(w, "host metrics history", err)
+		storeError(w, r, "host metrics history", err)
 		return
 	}
 	stale := len(latest) > 0 && (machine.State != string(apigen.Online) ||

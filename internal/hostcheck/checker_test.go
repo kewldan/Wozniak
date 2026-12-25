@@ -1,8 +1,12 @@
 package hostcheck
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,5 +109,61 @@ func TestCheckerKeepsStateWhenRecordFails(t *testing.T) {
 	}
 	if len(changes) != 0 || c.status["m3105"].State != apigen.Unknown {
 		t.Fatalf("state = %+v, changes = %+v; want nothing reported before it is stored", c.status["m3105"], changes)
+	}
+}
+
+func TestCheckerCountsFailuresWhileTheDatabaseIsDown(t *testing.T) {
+	t0 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	db := &fakeStore{
+		hosts:  []store.Host{{Name: "m3105", State: string(apigen.Online), StateSince: t0.Add(-time.Hour)}},
+		failOn: "m3105",
+	}
+	var changes []Change
+	c := New([]config.HostSpec{{Name: "m3105", Address: "m3105:9105"}}, db,
+		func(context.Context, string) Result {
+			return Result{State: apigen.AgentDown, Error: "connection refused"}
+		},
+		time.Second, func(ch Change) { changes = append(changes, ch) })
+	now := t0
+	c.now = func() time.Time { return now }
+
+	for range 3 {
+		if err := c.Check(t.Context()); err == nil || len(changes) != 0 {
+			t.Fatalf("Check() = %v, changes = %+v; want only the database error", err, changes)
+		}
+		now = now.Add(15 * time.Second)
+	}
+	db.failOn = ""
+	if err := c.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].To != apigen.AgentDown || !changes[0].Since.Equal(t0) {
+		t.Fatalf("changes = %+v, want agent_down since the first failed poll", changes)
+	}
+}
+
+func TestCheckerWarnsAboutAnotherMachineOnce(t *testing.T) {
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+
+	db := &fakeStore{hosts: []store.Host{{Name: "m3105", State: string(apigen.Online)}}}
+	answer := "vm-02"
+	c := New([]config.HostSpec{{Name: "m3105", Address: "vm-02:9105"}}, db,
+		func(context.Context, string) Result {
+			return Result{State: apigen.Online, Health: agentapi.AgentHealth{Host: answer}}
+		},
+		time.Second, func(Change) {})
+	for range 2 {
+		if err := c.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer = "M3105"
+	if err := c.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(logs.String(), `reports hostname "vm-02"`); got != 1 || strings.Contains(logs.String(), "M3105") {
+		t.Errorf("log = %q, want one warning", logs.String())
 	}
 }

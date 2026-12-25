@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/kewldan/Wozniak/internal/config"
 	"github.com/kewldan/Wozniak/internal/store"
 )
@@ -60,8 +58,8 @@ func TestHostsSyncAndChecks(t *testing.T) {
 	if err != nil || removed != 1 {
 		t.Fatalf("SyncHosts removed %d, %v; want 1", removed, err)
 	}
-	if _, err := queries.GetHost(ctx, "m3105"); !errors.Is(err, pgx.ErrNoRows) {
-		t.Fatalf("GetHost(removed) error = %v, want no rows", err)
+	if _, err := queries.GetHost(ctx, "m3105"); !errors.Is(err, store.ErrHostNotFound) {
+		t.Fatalf("GetHost(removed) error = %v, want ErrHostNotFound", err)
 	}
 
 	if _, err := store.SyncHosts(ctx, pool, hosts); err != nil {
