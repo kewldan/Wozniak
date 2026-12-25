@@ -17,7 +17,6 @@
   hcfail: web([Signaling failures], [Healthchecks.io : [сайт]], "https://healthchecks.io/docs/signaling_failures/"),
   sentry: web([Cron Monitoring], [Sentry Docs : [сайт]], "https://docs.sentry.io/product/monitors-and-alerts/monitors/crons/"),
   sentryjob: web([Job Monitoring], [Sentry Docs : [сайт]], "https://docs.sentry.io/product/monitors-and-alerts/monitors/crons/job-monitoring/"),
-  repo: [Wozniak : репозиторий проекта. – Текст : электронный \/\/ GitHub : [сайт]. – 2026. – URL: #link("https://github.com/kewldan/Wozniak") #acc.],
   openapi: web([OpenAPI Specification v3.1.0], [OpenAPI Initiative : [сайт]], "https://spec.openapis.org/oas/v3.1.0.html", year: "2021"),
   oapi: web([oapi-codegen : Generate Go client and server boilerplate from OpenAPI 3 specifications], [GitHub : [сайт]], "https://github.com/oapi-codegen/oapi-codegen"),
   fowler: web([Fowler, M. Continuous Integration / M. Fowler], [martinfowler.com : [сайт]], "https://martinfowler.com/articles/continuousIntegration.html", year: "2024. – 18 January"),
@@ -48,6 +47,4 @@
   kleppmann: [Клеппман, М. Высоконагруженные приложения. Программирование, масштабирование, поддержка / М. Клеппман. – Санкт-Петербург : Питер, 2018. – 640 с. – ISBN 978-5-4461-0512-0. – Текст : непосредственный.],
   telegram: web([Telegram Bot API], [Telegram : [сайт]], "https://core.telegram.org/bots/api"),
   procfs: web([The /proc Filesystem], [The Linux Kernel documentation : [сайт]], "https://docs.kernel.org/filesystems/proc.html"),
-  stand: [Wozniak : демонстрационный стенд проекта : [сайт]. – 2026. – URL: #link("https://wozniak.m3105.ru") #acc. – Текст : электронный.],
-  guide: [Wozniak : руководство пользователя и разработчика : [сайт]. – 2026. – URL: #link("https://kewldan.github.io/Wozniak/") #acc. – Текст : электронный.],
 )

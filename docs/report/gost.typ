@@ -80,10 +80,10 @@
           context {
             let e = _find("tbl", key)
             let num = _number("tbl", e)
-            if here().page() == e.location().page() [Таблица #num — #title] else [Продолжение таблицы #num]
+            if here().page() == e.location().page() [Таблица #num – #title] else { std.align(right)[Продолжение таблицы #num] }
           }
         }),
-        ..head,
+        ..head.map(strong),
       ),
       ..cells.pos(),
     ))
@@ -96,7 +96,7 @@
   v(0.55em, weak: true)
   _mark("fig", key)
   set text(hyphenate: false)
-  context [Рисунок #_number("fig", _find("fig", key)) — #title]
+  context [Рисунок #_number("fig", _find("fig", key)) – #title]
 })
 #let eqn(key, body) = block(above: 1.6em, below: 1.6em, width: 100%, breakable: false, {
   _mark("eqn", key)
@@ -108,7 +108,7 @@
   set par(justify: true)
   for (i, it) in items.pos().enumerate() {
     let (s, d) = it
-    if i == 0 [где #s — #d] else [#h(1.7em)#s — #d]
+    if i == 0 [где #s – #d] else [#h(1.7em)#s – #d]
     if i < items.pos().len() - 1 [;] else [.]
     parbreak()
   }
@@ -118,12 +118,13 @@
   set text(size: 10.5pt / 0.8 / 1.12)
   body
 })
-#let items(..xs) = for (i, x) in xs.pos().enumerate() {
-  par[— #x#if i < xs.pos().len() - 1 [;] else [.]]
+// Простые перечисления разделяются запятой, сложные (с запятыми внутри) – точкой с запятой.
+#let items(sep: ";", ..xs) = for (i, x) in xs.pos().enumerate() {
+  par[– #x#if i < xs.pos().len() - 1 [#sep] else [.]]
 }
 
 #let setup(body) = {
-  set document(title: "Отчёт о проектной практике. Wozniak — мониторинг периодических заданий", author: "Команда № 28 «Возняк»", date: datetime(year: 2026, month: 12, day: 25))
+  set document(title: "Отчет по учебной ознакомительной практике. Wozniak – мониторинг периодических заданий", author: "Команда № 28 «Возняк»", date: datetime(year: 2026, month: 12, day: 25))
   set page(paper: "a4", margin: (left: 30mm, right: 15mm, top: 20mm, bottom: 20mm), footer-descent: 30%,
     footer: context if here().page() > 1 { align(center, text(size: 14pt, str(here().page()))) })
   set text(font: "Times New Roman", size: 14pt, lang: "ru", region: "RU", fill: black, top-edge: 0.7em, bottom-edge: -0.3em, hyphenate: true, costs: (widow: 1000%, orphan: 1000%))
