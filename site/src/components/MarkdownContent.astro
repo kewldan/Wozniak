@@ -1,0 +1,11 @@
+---
+import Default from "@astrojs/starlight/components/MarkdownContent.astro";
+
+// The developer pages are in English inside a Russian site. Marking only the
+// text keeps one search index for both.
+const english = Astro.locals.starlightRoute.id.startsWith("dev/");
+---
+
+<div lang={english ? "en" : undefined}>
+  <Default><slot /></Default>
+</div>

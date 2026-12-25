@@ -230,8 +230,8 @@ Samples are kept for 30 days, hourly aggregates for 180 days.
 
 `RunStatus` is `running`, `succeeded`, `failed` or `finish_overdue`. A run
 whose finish came after `finish_due_at` keeps its real result and gets
-`"late": true`. The rules that derive these values are in the state model
-(issue #10).
+`"late": true`. The rules that derive these values are in the
+[state model](../site/src/content/docs/dev/state-model.md).
 
 ## Generated code
 

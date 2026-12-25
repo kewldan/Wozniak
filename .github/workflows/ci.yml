@@ -71,6 +71,20 @@ jobs:
       - run: bun run test
       - run: bun --bun run build
 
+  docs:
+    name: Documentation site
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: site/package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+
   cross-build:
     name: jobrun for ${{ matrix.goos }}/${{ matrix.goarch }}
     runs-on: ubuntu-24.04
@@ -124,13 +138,13 @@ jobs:
       - run: docker compose --env-file .env.example build
 
   stack:
-    name: README quick start and end-to-end scenario
+    name: Quick start and end-to-end scenario
     runs-on: ubuntu-24.04
     needs: [go, web]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Start the server and the panel (README, step 2)
+      - name: Start the server and the panel (quick start, step 2)
         run: |
           cp config/jobs.example.yaml config/jobs.yaml
           (umask 077; cat > .env <<EOF
@@ -146,7 +160,7 @@ jobs:
           curl -fsS http://localhost:8080/api/v1/health | grep '"status":"ok"'
           curl -fsS -o /dev/null http://localhost:8080/api/docs
           curl -fsSI http://localhost:8080/ | grep -i '^x-content-type-options: nosniff'
-      - name: Install the demo jobs and run one (README, steps 3 and 4)
+      - name: Install the demo jobs and run one (quick start, steps 3 and 4)
         run: |
           sudo WOZNIAK_URL=http://localhost:8080 deploy/install.sh --env-file .env
           sudo systemctl start jobrun@demo-success.service

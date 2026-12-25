@@ -7,3 +7,4 @@ examples
 **/.next
 .env
 .env.*
+site

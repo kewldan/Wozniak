@@ -846,7 +846,7 @@ components:
       type: http
       scheme: bearer
       description: |
-        Shared sender token (`WOZNIAK_TOKEN`, see docs/configuration.md),
+        Shared sender token (`WOZNIAK_TOKEN`, see site/src/content/docs/dev/configuration.md),
         sent as `Authorization: Bearer <token>`. One token is valid for all
         jobs. It never appears in Git or in logs.
 

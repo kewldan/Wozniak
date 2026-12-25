@@ -316,7 +316,8 @@ Files are formatted on save: Go with `gofmt`, the web panel with Biome.
 
 Keep files already in `db/migrations/` on `main` unchanged. To change the
 schema, add a SQL file with the next five-digit number and a short name,
-for example `00009_add_job_owner.sql` after `00008_host_metrics.sql`.
+for example `00011_add_job_owner.sql` after
+`00010_bound_events_and_refresh_windows.sql`.
 Use consecutive numbers if you add several files. If another PR takes your
 number, update your branch and renumber your new files.
 
@@ -339,7 +340,7 @@ locally after committing, fetch `origin/main` and run
 
 `make web-dev` uses contract-shaped mock data by default: open
 <http://localhost:3000> to browse jobs, run history and run details without
-the Go API. The header then shows a «Демо-данные» badge.
+the Go API. The header then shows a «Демо» badge.
 
 To develop against the Go API, run
 `cd web && NEXT_PUBLIC_API_MODE=real bun run dev`. The dev server forwards
