@@ -26,6 +26,8 @@ jobs:
     start_grace: 10m
     finish_grace: 5m
 
-hosts:
-  - name: m3105
-    address: host.docker.internal:9105
+# Machines to poll (jobrun agent). With this section the server also needs
+# WOZNIAK_AGENT_TOKEN in .env. The name is the machine's hostname.
+# hosts:
+#   - name: vm-01
+#     address: host.docker.internal:9105

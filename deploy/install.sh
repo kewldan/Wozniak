@@ -9,18 +9,30 @@ readonly unit_dir=/etc/systemd/system
 readonly go_image=golang:1.27.5-alpine3.25
 tmp=""
 
+readonly env_keys=(
+  WOZNIAK_URL WOZNIAK_TOKEN
+  WOZNIAK_AGENT_TOKEN WOZNIAK_AGENT_LISTEN WOZNIAK_AGENT_DISKS
+  WOZNIAK_START_BUDGET WOZNIAK_FINISH_BUDGET WOZNIAK_RETRY_BACKOFF WOZNIAK_RETRY_MAX_BACKOFF
+)
+
 usage() {
   cat <<USAGE
-Usage: sudo deploy/install.sh [job-id...]
+Usage: sudo deploy/install.sh [--env-file FILE] [job-id...]
 
 Installs jobrun, the demo job commands and the systemd units, then enables
 a timer for each job ID (default: every command in examples/jobs).
 
-Set WOZNIAK_URL and WOZNIAK_TOKEN to write $env_file.
-Also set WOZNIAK_AGENT_TOKEN (and WOZNIAK_AGENT_LISTEN, default
-127.0.0.1:9105) to run the agent the server polls. Set WOZNIAK_AGENT_DISKS
-to a comma-separated list of extra paths. The root filesystem is always included.
-With a token in $env_file the script enables wozniak-agent.service.
+Settings go to $env_file. The script reads these
+names from the environment and from --env-file (the environment wins):
+$(printf '  %s\n' "${env_keys[@]}")
+Only the names that have a value are changed. Other lines and comments of
+$env_file stay. A new file needs WOZNIAK_URL and WOZNIAK_TOKEN.
+
+Pass tokens with --env-file: sudo logs the variables given on its command
+line, and those named in --preserve-env, together with their values.
+
+With WOZNIAK_AGENT_TOKEN in $env_file the script enables
+wozniak-agent.service, which the server polls.
 Set JOBRUN_BIN to install a prebuilt jobrun instead of building it.
 USAGE
 }
@@ -47,34 +59,95 @@ build_jobrun() {
   fi
 }
 
+# env_value FILE KEY prints the last value of KEY, without surrounding quotes.
+env_value() {
+  local line value=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" == "$2="* ]]; then
+      value="${line#*=}"
+      value="${value%$'\r'}"
+    fi
+  done <"$1"
+  if [[ ${#value} -ge 2 && ( "$value" == \"*\" || "$value" == \'*\' ) ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "$value"
+}
+
+# load_settings FILE takes known names from a dotenv file unless they are set.
+load_settings() {
+  local key value
+  [[ -f "$1" && -r "$1" ]] || die "cannot read $1"
+  for key in "${env_keys[@]}"; do
+    if [[ -z "${!key:-}" ]]; then
+      value="$(env_value "$1" "$key")"
+      printf -v "$key" '%s' "$value"
+    fi
+  done
+}
+
+# env_line KEY VALUE quotes a value only when systemd or sh would misread it.
+env_line() {
+  local value="$2"
+  if [[ ! "$value" =~ ^[A-Za-z0-9_./:,@%+=-]*$ ]]; then
+    value="${value//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    value="${value//\$/\\\$}"
+    value="${value//\`/\\\`}"
+    value="\"$value\""
+  fi
+  printf '%s=%s\n' "$1" "$value"
+}
+
+# merge_env FILE SOURCE replaces FILE with SOURCE plus the settings that have a
+# value now. Every other line of SOURCE is kept as it is.
+merge_env() {
+  local target="$1" source="$2" next key line written=" "
+  next="$(mktemp "$(dirname "$target")/.jobrun.env.XXXXXX")"
+  chmod 0600 "$next"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    for key in "${env_keys[@]}"; do
+      if [[ "$line" == "$key="* && -n "${!key:-}" ]]; then
+        # systemd takes the last of repeated names, so keep only one.
+        if [[ "$written" != *" $key "* ]]; then
+          env_line "$key" "${!key}"
+          written+="$key "
+        fi
+        continue 2
+      fi
+    done
+    printf '%s\n' "$line"
+  done <"$source" >"$next"
+  for key in "${env_keys[@]}"; do
+    if [[ -n "${!key:-}" && "$written" != *" $key "* ]]; then
+      env_line "$key" "${!key}"
+    fi
+  done >>"$next"
+  mv -f "$next" "$target"
+}
+
+# write_env FILE applies the given settings, or creates FILE from the example.
 write_env() {
-  install -d -m 0755 /etc/wozniak
-  if [[ "${WOZNIAK_AGENT_DISKS:-}" == *$'\n'* || "${WOZNIAK_AGENT_DISKS:-}" == *$'\r'* ]]; then
-    die "WOZNIAK_AGENT_DISKS must fit on one line"
+  local target="$1" source="$1" key passed="" url token
+  [[ -f "$target" ]] || source="$repo/config/jobrun.env.example"
+  for key in "${env_keys[@]}"; do
+    [[ -n "${!key:-}" ]] || continue
+    passed=1
+    [[ ! "${!key}" =~ [[:cntrl:]] ]] || die "$key must fit on one line"
+    [[ "${!key}" != change-me* ]] || die "$key still has the example value"
+  done
+
+  if [[ -n "$passed" ]]; then
+    url="${WOZNIAK_URL:-$(env_value "$source" WOZNIAK_URL)}"
+    token="${WOZNIAK_TOKEN:-$(env_value "$source" WOZNIAK_TOKEN)}"
+    [[ -n "$url" && -n "$token" ]] || die "$target needs both WOZNIAK_URL and WOZNIAK_TOKEN"
+    merge_env "$target" "$source"
+    echo "updated $target"
+  elif [[ ! -f "$target" ]]; then
+    merge_env "$target" "$source"
+    echo "created $target from the example: set WOZNIAK_URL and WOZNIAK_TOKEN there" >&2
   fi
-  if [[ -n "${WOZNIAK_URL:-}" && -n "${WOZNIAK_TOKEN:-}" ]]; then
-    local next
-    next="$(mktemp /etc/wozniak/.jobrun.env.XXXXXX)"
-    printf 'WOZNIAK_URL=%s\nWOZNIAK_TOKEN=%s\n' "$WOZNIAK_URL" "$WOZNIAK_TOKEN" >"$next"
-    if [[ -n "${WOZNIAK_AGENT_TOKEN:-}" ]]; then
-      printf 'WOZNIAK_AGENT_TOKEN=%s\nWOZNIAK_AGENT_LISTEN=%s\n' \
-        "$WOZNIAK_AGENT_TOKEN" "${WOZNIAK_AGENT_LISTEN:-127.0.0.1:9105}" >>"$next"
-    fi
-    if [[ -n "${WOZNIAK_AGENT_DISKS:-}" ]]; then
-      printf 'WOZNIAK_AGENT_DISKS=%s\n' "$WOZNIAK_AGENT_DISKS" >>"$next"
-    fi
-    chown root:root "$next"
-    chmod 0600 "$next"
-    mv -f "$next" "$env_file"
-    echo "wrote $env_file"
-  elif [[ -n "${WOZNIAK_URL:-}" || -n "${WOZNIAK_TOKEN:-}" ]]; then
-    die "set both WOZNIAK_URL and WOZNIAK_TOKEN, or neither"
-  elif [[ ! -f "$env_file" ]]; then
-    install -m 0600 "$repo/config/jobrun.env.example" "$env_file"
-    echo "created $env_file from the example: set WOZNIAK_URL and WOZNIAK_TOKEN there" >&2
-  fi
-  chown root:root "$env_file"
-  chmod 0600 "$env_file"
+  chmod 0600 "$target"
 }
 
 main() {
@@ -86,7 +159,21 @@ main() {
   command -v systemctl >/dev/null || die "systemd is required"
   command -v flock >/dev/null || die "flock is required (util-linux)"
 
-  local jobs=("$@") path id
+  local jobs=() path id
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --env-file)
+        [[ $# -ge 2 ]] || die "--env-file needs a path"
+        load_settings "$2"
+        shift 2
+        ;;
+      -*) die "unknown option: $1" ;;
+      *)
+        jobs+=("$1")
+        shift
+        ;;
+    esac
+  done
   if [[ ${#jobs[@]} -eq 0 ]]; then
     for path in "$repo"/examples/jobs/*; do
       if [[ -x "$path" ]]; then
@@ -102,7 +189,9 @@ main() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   build_jobrun "$tmp"
-  install -m 0755 "$tmp/jobrun" /usr/local/bin/jobrun
+  # Rename into place: a timer may start jobrun at any moment.
+  install -m 0755 "$tmp/jobrun" /usr/local/bin/.jobrun.new
+  mv -f /usr/local/bin/.jobrun.new /usr/local/bin/jobrun
   echo "installed /usr/local/bin/jobrun"
 
   install -d -m 0755 "$jobs_dir"
@@ -113,7 +202,9 @@ main() {
   done
   echo "installed demo commands to $jobs_dir"
 
-  write_env
+  install -d -m 0755 /etc/wozniak
+  write_env "$env_file"
+  chown root:root "$env_file"
 
   install -m 0644 "$repo/deploy/systemd/jobrun@.service" "$repo/deploy/systemd/jobrun@.timer" \
     "$repo/deploy/systemd/wozniak-agent.service" "$unit_dir/"
@@ -128,8 +219,14 @@ main() {
     systemctl restart wozniak-agent.service
     systemctl --no-pager --lines=3 status wozniak-agent.service || true
   else
+    if systemctl is-enabled --quiet wozniak-agent.service; then
+      systemctl disable --now wozniak-agent.service
+    fi
     echo "agent not started: set WOZNIAK_AGENT_TOKEN (32+ characters) in $env_file and rerun" >&2
   fi
 }
 
-main "$@"
+# Sourced by scripts/test_install.sh.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

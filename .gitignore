@@ -17,6 +17,7 @@ next-env.d.ts
 !.env.example
 config/*.yaml
 !config/*.example.yaml
+config/*.env
 
 # OS / editors
 .DS_Store
