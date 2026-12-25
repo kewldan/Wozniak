@@ -7,7 +7,7 @@ export function Logo({ className }: { className?: string }) {
       className={className}
     >
       <path
-        fill="oklch(0.591 0.221 258.2)"
+        fill="oklch(0.476 0.236 266.3)"
         d="M627 0C1242 0 1254 12 1254 627S1242 1254 627 1254 0 1242 0 627 12 0 627 0Z"
       />
       <path

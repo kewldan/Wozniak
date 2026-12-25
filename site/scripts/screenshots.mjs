@@ -76,6 +76,8 @@ async function shoot(browser, url, theme) {
       await page.goto(url + shot.path);
       await page.locator("h1").first().waitFor();
       await page.waitForLoadState("networkidle");
+      // Elements taller than the viewport would catch the off-screen skip link.
+      await page.addStyleTag({ content: ".skip-link { display: none }" });
       await shot.prepare?.(page);
       await page.waitForTimeout(500);
       const target = shot.element && !shot.height ? page.locator(shot.element).first() : page;

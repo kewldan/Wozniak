@@ -336,13 +336,13 @@
     animation: status-label-in 180ms ease both;
   }
   .state[data-state="running"] {
-    color: var(--chart-2);
+    color: var(--link);
   }
   .state[data-state="running"]::before {
     animation: status-pulse 1.8s ease-in-out infinite;
   }
   .state[data-state="succeeded"] {
-    color: var(--link);
+    color: var(--success);
   }
   [data-state="failed"] {
     --issue-color: var(--failure);
