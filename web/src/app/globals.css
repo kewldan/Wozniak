@@ -126,6 +126,7 @@
   html {
     @apply font-sans;
     scrollbar-gutter: stable;
+    scroll-behavior: smooth;
   }
 }
 
@@ -229,6 +230,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   .motion-enter,
   .motion-fade,
   .motion-row,
@@ -253,6 +257,8 @@
   .state,
   .state::before,
   .sheet thead button,
+  .column-sort,
+  .column-filter-trigger,
   .sheet tbody tr,
   .task-name button svg {
     transition: none;

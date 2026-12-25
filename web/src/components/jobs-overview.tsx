@@ -1,30 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import {
-  Fragment,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Fragment, useState, useSyncExternalStore } from "react";
 import { useJobs } from "@/lib/api-hooks";
 import { formatRunDuration } from "@/lib/format-monitoring";
 import {
   advice,
   filterJobs,
   hasOldRun,
-  issue,
+  hostNames,
   type Job,
+  jobStates,
   orderJobs,
-  type StateFilter,
-  sortKeys,
+  type SortKey,
+  sortLabels,
+  startsDescending,
+  stateLabel,
 } from "@/lib/job-view";
-import { parseJobView } from "@/lib/url-state";
+import { parseJobView, resetJobView, sortPatch } from "@/lib/url-state";
 import { useRememberView, useUrlState } from "@/lib/use-url-state";
 import { CopyIdentifier } from "./copy-identifier";
 import { DeadlineCell } from "./deadline-cell";
-import { JobFilterBar, JobSearch } from "./filter-controls";
+import {
+  ColumnFilter,
+  ColumnHeader,
+  JobSearch,
+  ResetButton,
+} from "./filter-controls";
 import { HostsSection } from "./hosts";
 import { HostsSummary } from "./hosts-summary";
 import { InspectorSkeleton, RowsSkeleton } from "./loading-skeleton";
@@ -39,8 +41,8 @@ import {
 } from "./monitoring";
 import { JobDeadline, Timestamp } from "./timestamp";
 
-// The journal has no column with the weekly success rate.
-const sorts = sortKeys.filter((key) => key !== "success");
+// The journal has no columns with duration or the weekly success rate.
+const sorts: SortKey[] = ["name", "state", "run", "deadline"];
 const narrowQuery = "(width < 1080px)";
 
 function subscribeToWidth(callback: () => void) {
@@ -66,25 +68,19 @@ export function JobsOverview() {
   useRememberView("list");
 
   const all = data?.items ?? [];
-  const matching = filterJobs(all, { query, host, state: null });
+  const hosts = hostNames(all);
+  if (host && !hosts.includes(host)) hosts.unshift(host);
   const shown = orderJobs(
     filterJobs(all, { query, host, state }),
     sort.key,
     sort.desc,
   );
-  const tabs: { name: string; state: StateFilter; count: number }[] = [
-    { name: "Все", state: null, count: matching.length },
-    {
-      name: "Требуют внимания",
-      state: "problems",
-      count: matching.filter(issue).length,
-    },
-    {
-      name: "Выполняются",
-      state: "running",
-      count: matching.filter((job) => job.state === "running").length,
-    },
-  ];
+  const changed =
+    !!query ||
+    !!state ||
+    !!host ||
+    sort.key !== "state" ||
+    sort.desc !== startsDescending(sort.key);
 
   // The inspector keeps its job when polling reorders the list or moves the
   // job out of the filter; only the visitor's own changes choose another one.
@@ -130,20 +126,15 @@ export function JobsOverview() {
         )}
         {all.length > 0 && (
           <>
-            <StateTabs
-              tabs={tabs}
-              state={state}
-              onChange={(next) => update({ state: next })}
-            />
-            <JobFilterBar
-              jobs={all}
-              view={view}
-              sorts={sorts}
-              update={update}
-            />
-            <p className="hint result-count" role="status">
-              Показано {shown.length} из {all.length}
-            </p>
+            <div className="result-line">
+              <p className="hint result-count" role="status">
+                Показано {shown.length} из {all.length}
+              </p>
+              <ResetButton
+                onClick={() => update(resetJobView)}
+                hidden={!changed}
+              />
+            </div>
             {shown.length === 0 ? (
               <PageMessage>
                 Нет задач с такими условиями. Измените запрос или сбросьте
@@ -152,10 +143,70 @@ export function JobsOverview() {
             ) : (
               <div className="journal-list">
                 <div className="journal-row labels">
-                  <span>Задача</span>
-                  <span>Состояние</span>
-                  <span>Последний запуск</span>
-                  <span>Контрольный срок</span>
+                  {sorts.map((key) => {
+                    const active = sort.key === key;
+                    return (
+                      <div key={key}>
+                        <ColumnHeader
+                          label={sortLabels[key]}
+                          active={active}
+                          desc={sort.desc}
+                          onSort={() =>
+                            update(
+                              sortPatch({
+                                key,
+                                desc: active
+                                  ? !sort.desc
+                                  : startsDescending(key),
+                              }),
+                            )
+                          }
+                          filters={
+                            key === "state" ? (
+                              <>
+                                <ColumnFilter
+                                  column="Состояние"
+                                  value={state ?? "all"}
+                                  options={[
+                                    { value: "all", label: "Любое" },
+                                    {
+                                      value: "problems",
+                                      label: "Требуют внимания",
+                                    },
+                                    ...jobStates.map((state) => ({
+                                      value: state,
+                                      label: stateLabel(state),
+                                    })),
+                                  ]}
+                                  onChange={(next) =>
+                                    update({
+                                      state: next === "all" ? null : next,
+                                    })
+                                  }
+                                />
+                                {(hosts.length > 1 || host) && (
+                                  <ColumnFilter
+                                    column="Машина"
+                                    value={host ?? ""}
+                                    options={[
+                                      { value: "", label: "Любая" },
+                                      ...hosts.map((host) => ({
+                                        value: host,
+                                        label: host,
+                                      })),
+                                    ]}
+                                    onChange={(next) =>
+                                      update({ host: next || null })
+                                    }
+                                  />
+                                )}
+                              </>
+                            ) : undefined
+                          }
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
                 {shown.map((job, index) => {
                   const selected = current?.id === job.id;
@@ -189,65 +240,6 @@ export function JobsOverview() {
       <div className="machine-list" id="machines" tabIndex={-1}>
         <HostsSection hideError={!!error} />
       </div>
-    </div>
-  );
-}
-
-function StateTabs({
-  tabs,
-  state,
-  onChange,
-}: {
-  tabs: { name: string; state: StateFilter; count: number }[];
-  state: StateFilter;
-  onChange: (state: StateFilter) => void;
-}) {
-  const container = useRef<HTMLDivElement>(null);
-  const [indicator, setIndicator] = useState({ left: 0, width: 0 });
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `state` moves the pressed tab.
-  useLayoutEffect(() => {
-    const element = container.current;
-    if (!element) return;
-
-    function measure() {
-      const active = element?.querySelector<HTMLElement>(
-        '[aria-pressed="true"]',
-      );
-      setIndicator({
-        left: active?.offsetLeft ?? 0,
-        width: active?.offsetWidth ?? 0,
-      });
-    }
-
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    for (const button of element.querySelectorAll("button"))
-      observer.observe(button);
-    return () => observer.disconnect();
-  }, [state]);
-
-  return (
-    <div className="filters" ref={container}>
-      {tabs.map((tab) => (
-        <button
-          type="button"
-          key={tab.name}
-          aria-pressed={state === tab.state}
-          onClick={() => onChange(tab.state)}
-        >
-          {tab.name} <span>{tab.count}</span>
-        </button>
-      ))}
-      <span
-        className="filters-indicator"
-        aria-hidden="true"
-        style={{
-          width: indicator.width,
-          transform: `translateX(${indicator.left}px)`,
-        }}
-      />
     </div>
   );
 }

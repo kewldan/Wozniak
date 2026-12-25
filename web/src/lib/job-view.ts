@@ -6,14 +6,20 @@ export type JobState = Schemas["JobState"];
 export type RunStatus = Schemas["RunStatus"];
 
 /** Problems first; the order of the states is also the default job order. */
-const states: Record<JobState, { label: string; words: string }> = {
+const states: Record<
+  JobState,
+  { label: string; hint?: string; words: string }
+> = {
   start_overdue: {
-    label: "Нет ожидаемого запуска",
-    words: "просрочен старт",
+    label: "Нет запуска",
+    hint: "Задача не стартовала в ожидаемое время",
+    words: "просрочен старт нет ожидаемого запуска",
   },
   finish_overdue: {
-    label: "Нет подтверждения завершения в срок",
-    words: "просрочен финиш завершение зависла",
+    label: "Нет завершения",
+    hint: "Нет подтверждения завершения в срок: старт получен, финиш не пришёл",
+    words:
+      "просрочен финиш завершение зависла нет подтверждения завершения в срок",
   },
   failed: { label: "Ошибка", words: "сбой упала" },
   running: { label: "Выполняется", words: "в работе запущена" },
@@ -36,6 +42,11 @@ function isKnown(state: string): state is JobState {
 /** The server may be newer than the panel and send a state it does not know. */
 export function stateLabel(state: string) {
   return isKnown(state) ? states[state].label : "Неизвестно";
+}
+
+/** Full explanation for the shortened state labels. */
+export function stateHint(state: string) {
+  return isKnown(state) ? states[state].hint : undefined;
 }
 
 function priority(state: string) {

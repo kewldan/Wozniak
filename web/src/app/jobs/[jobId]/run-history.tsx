@@ -9,7 +9,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { FilterSelect, ResetButton } from "@/components/filter-controls";
+import {
+  ColumnFilter,
+  ColumnHeader,
+  FilterSelect,
+  ResetButton,
+} from "@/components/filter-controls";
 import { RowsSkeleton } from "@/components/loading-skeleton";
 import {
   isLateFinish,
@@ -31,6 +36,7 @@ import { runStatuses, stateLabel } from "@/lib/job-view";
 import { formatRunRange, type KnownPages, previousPage } from "@/lib/run-pages";
 import {
   firstPage,
+  type Patch,
   pageSizes,
   parseRunView,
   resetRunView,
@@ -91,49 +97,15 @@ export function RunHistory({
         >
           История запусков
         </h2>
-        {page && page.items.length > 0 && (
-          <ExportHistory jobId={jobId} filters={filters} />
-        )}
-      </div>
-      <div className="filter-bar">
-        <FilterSelect
-          label="Результат"
-          value={filters.status ?? "all"}
-          options={[
-            { value: "all", label: "Любой" },
-            ...runStatuses.map((value) => ({
-              value,
-              label: stateLabel(value),
-            })),
-          ]}
-          onChange={(value) =>
-            update({ ...firstPage, status: value === "all" ? null : value })
-          }
-        />
-        <FilterSelect
-          label="Срок завершения"
-          value={filters.late === undefined ? "all" : String(filters.late)}
-          options={[
-            { value: "all", label: "Любой" },
-            { value: "true", label: "Нарушен" },
-            { value: "false", label: "Не нарушен" },
-          ]}
-          onChange={(value) =>
-            update({ ...firstPage, late: value === "all" ? null : value })
-          }
-        />
-        <FilterSelect
-          label="Порядок"
-          value={filters.order ?? "newest"}
-          options={[
-            { value: "newest", label: "Сначала новые" },
-            { value: "oldest", label: "Сначала старые" },
-          ]}
-          onChange={(value) =>
-            update({ ...firstPage, order: value === "newest" ? null : value })
-          }
-        />
-        {filtered && <ResetButton onClick={() => update(resetRunView)} />}
+        <div className="flex flex-wrap items-center gap-2">
+          <ResetButton
+            onClick={() => update(resetRunView)}
+            hidden={!filtered}
+          />
+          {page && page.items.length > 0 && (
+            <ExportHistory jobId={jobId} filters={filters} />
+          )}
+        </div>
       </div>
       {isLoading && !page && !error && (
         <RowsSkeleton label="Загрузка истории запусков" />
@@ -169,7 +141,7 @@ export function RunHistory({
       )}
       {page && page.items.length > 0 && (
         <>
-          <RunTable page={page} busy={busy} />
+          <RunTable page={page} busy={busy} filters={filters} update={update} />
           <Pager
             page={page}
             from={page.from}
@@ -334,27 +306,104 @@ function PagerButton({
   );
 }
 
-const columns = [
-  "Старт",
-  "Результат",
-  "Завершение",
-  "Длительность",
-  "Код выхода",
-  "Машина",
-  "Пояснение",
-];
-
-function RunTable({ page, busy }: { page: RunPage; busy: boolean }) {
+function RunTable({
+  page,
+  busy,
+  filters,
+  update,
+}: {
+  page: RunPage;
+  busy: boolean;
+  filters: RunFilters;
+  update: (patch: Patch) => void;
+}) {
+  const oldest = filters.order === "oldest";
   return (
     <div className="history" aria-busy={busy}>
       <table role="table" aria-labelledby="history-heading">
         <thead role="rowgroup">
           <tr role="row">
-            {columns.map((title) => (
-              <th key={title} role="columnheader" scope="col">
-                {title}
-              </th>
-            ))}
+            <th
+              role="columnheader"
+              scope="col"
+              aria-sort={oldest ? "ascending" : "descending"}
+            >
+              <ColumnHeader
+                label="Старт"
+                active
+                desc={!oldest}
+                onSort={() =>
+                  update({
+                    ...firstPage,
+                    order: oldest ? null : "oldest",
+                  })
+                }
+              />
+            </th>
+            <th role="columnheader" scope="col">
+              <ColumnHeader
+                label="Результат"
+                active={false}
+                desc={false}
+                filters={
+                  <ColumnFilter
+                    column="Результат"
+                    value={filters.status ?? "all"}
+                    options={[
+                      { value: "all", label: "Любой" },
+                      ...runStatuses.map((value) => ({
+                        value,
+                        label: stateLabel(value),
+                      })),
+                    ]}
+                    onChange={(value) =>
+                      update({
+                        ...firstPage,
+                        status: value === "all" ? null : value,
+                      })
+                    }
+                  />
+                }
+              />
+            </th>
+            <th role="columnheader" scope="col">
+              <ColumnHeader
+                label="Завершение"
+                active={false}
+                desc={false}
+                filters={
+                  <ColumnFilter
+                    column="Срок завершения"
+                    value={
+                      filters.late === undefined ? "all" : String(filters.late)
+                    }
+                    options={[
+                      { value: "all", label: "Любой" },
+                      { value: "true", label: "Нарушен" },
+                      { value: "false", label: "Не нарушен" },
+                    ]}
+                    onChange={(value) =>
+                      update({
+                        ...firstPage,
+                        late: value === "all" ? null : value,
+                      })
+                    }
+                  />
+                }
+              />
+            </th>
+            <th role="columnheader" scope="col">
+              Длительность
+            </th>
+            <th role="columnheader" scope="col">
+              Код выхода
+            </th>
+            <th role="columnheader" scope="col">
+              Машина
+            </th>
+            <th role="columnheader" scope="col">
+              Пояснение
+            </th>
           </tr>
         </thead>
         <tbody role="rowgroup">
