@@ -25,19 +25,19 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 		wantExit    int
 		wantText    string
 		wantCalls   int32
-		wantRetries bool
 	}{
 		{name: "unavailable server", unavailable: true, wantExit: 3, wantText: "attempt(s): post event"},
-		{name: "internal server error", status: http.StatusInternalServerError, wantExit: 3, wantText: "attempt(s): HTTP 500", wantRetries: true},
+		{name: "internal server error", status: http.StatusInternalServerError, wantExit: 3, wantText: "attempt(s): HTTP 500", wantCalls: 4},
 		{name: "timeout", slow: true, wantExit: 3, wantText: "deadline exceeded"},
 		{name: "unauthorized", status: http.StatusUnauthorized, wantExit: 3, wantText: "HTTP 401", wantCalls: 2},
-		{name: "bad gateway", status: http.StatusBadGateway, wantExit: 3, wantText: "attempt(s): HTTP 502", wantRetries: true},
-		{name: "gateway timeout", status: http.StatusGatewayTimeout, wantExit: 3, wantText: "attempt(s): HTTP 504", wantRetries: true},
-		{name: "too many requests", status: http.StatusTooManyRequests, wantExit: 3, wantText: "attempt(s): HTTP 429", wantRetries: true},
+		{name: "bad gateway", status: http.StatusBadGateway, wantExit: 3, wantText: "attempt(s): HTTP 502", wantCalls: 4},
+		{name: "gateway timeout", status: http.StatusGatewayTimeout, wantExit: 3, wantText: "attempt(s): HTTP 504", wantCalls: 4},
+		{name: "too many requests", status: http.StatusTooManyRequests, wantExit: 3, wantText: "attempt(s): HTTP 429", wantCalls: 4},
 		{name: "failed command with working server", status: http.StatusCreated, wantExit: 3, wantCalls: 2},
-		{name: "successful command during outage", status: http.StatusServiceUnavailable, wantExit: 0, wantText: "attempt(s): HTTP 503", wantRetries: true},
+		{name: "successful command during outage", status: http.StatusServiceUnavailable, wantExit: 0, wantText: "attempt(s): HTTP 503", wantCalls: 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			release := make(chan struct{})
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,10 +58,13 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 			}
 
 			delivery := defaultEventDelivery()
-			delivery.backoff = 20 * time.Millisecond
-			delivery.maxBackoff = 20 * time.Millisecond
-			delivery.startBudget = 200 * time.Millisecond
-			delivery.finishBudget = 200 * time.Millisecond
+			// With any jitter the second attempt starts about 900ms or more before the
+			// budget ends and the next pause does not fit, so each event gets exactly
+			// two attempts and the deadline cannot cut the last one short.
+			delivery.backoff = 900 * time.Millisecond
+			delivery.maxBackoff = 1800 * time.Millisecond
+			delivery.startBudget = 2 * time.Second
+			delivery.finishBudget = 2 * time.Second
 			if tc.slow {
 				delivery.client.Timeout = 50 * time.Millisecond
 			}
@@ -87,9 +90,6 @@ func TestRunKeepsCommandResultOnDeliveryFailure(t *testing.T) {
 				if !strings.Contains(stderr.String(), tc.wantText) {
 					t.Errorf("stderr=%q, want %q", stderr.String(), tc.wantText)
 				}
-			}
-			if tc.wantRetries && calls.Load() < 4 {
-				t.Errorf("HTTP calls = %d, want retries for both events", calls.Load())
 			}
 			if tc.wantCalls > 0 && calls.Load() != tc.wantCalls {
 				t.Errorf("HTTP calls = %d, want %d", calls.Load(), tc.wantCalls)
