@@ -124,7 +124,7 @@
 }
 
 #let setup(body) = {
-  set document(title: "Отчет по учебной ознакомительной практике. Wozniak – мониторинг периодических заданий", author: "Команда № 28 «Возняк»", date: datetime(year: 2026, month: 12, day: 25))
+  set document(title: "Отчет по учебной ознакомительной практике. Wozniak – мониторинг периодических заданий", author: "Команда № 28 «Возняк»", date: datetime(year: 2026, month: 12, day: 26))
   set page(paper: "a4", margin: (left: 30mm, right: 15mm, top: 20mm, bottom: 20mm), footer-descent: 30%,
     footer: context if here().page() > 1 { align(center, text(size: 14pt, str(here().page()))) })
   set text(font: "Times New Roman", size: 14pt, lang: "ru", region: "RU", fill: black, top-edge: 0.7em, bottom-edge: -0.3em, hyphenate: true, costs: (widow: 1000%, orphan: 1000%))
