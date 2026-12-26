@@ -62,6 +62,7 @@ Then [add your own job](site/src/content/docs/guide/add-job.md).
 | [Подключить свою задачу](site/src/content/docs/guide/add-job.md) | systemd, cron or by hand |
 | [Как читать панель](site/src/content/docs/guide/panel.mdx) | Screens, filters, settings |
 | [Что делать, если…](site/src/content/docs/guide/states/index.md) | Causes and checks for every state |
+| [Закрыть панель паролем](site/src/content/docs/guide/access.md) | Basic auth in nginx |
 | [Telegram](site/src/content/docs/guide/telegram.md), [машины](site/src/content/docs/guide/machines.md), [обновление](site/src/content/docs/guide/update.md), [частые проблемы](site/src/content/docs/guide/troubleshooting.md) | Everything else |
 
 **For developers**
@@ -74,6 +75,7 @@ Then [add your own job](site/src/content/docs/guide/add-job.md).
 | [Configuration](site/src/content/docs/dev/configuration.md) | Every setting |
 | [Database](site/src/content/docs/dev/database.md) | Tables, retention, migrations |
 | [Testing](site/src/content/docs/dev/testing.md), [test stand](site/src/content/docs/dev/stand.md) | Scenarios and deployment |
+| [Backlog](site/src/content/docs/dev/backlog.md) | What is planned and when it counts as done |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development environment and workflow |
 
 The same pages with search are a site: `make docs-dev`.
@@ -81,8 +83,8 @@ The same pages with search are a site: `make docs-dev`.
 ## Limits
 
 - **Monitoring only.** systemd or cron starts the jobs, and the panel is read-only.
-- **No access control in the panel** and no HTTPS of its own. Put it behind a
-  proxy outside a trusted network.
+- **No sign-in in the panel** and no HTTPS of its own. Outside a trusted network
+  put it behind a proxy and turn on [basic auth](site/src/content/docs/guide/access.md).
 - **One token for all jobs.** Any machine that has it can report any job.
 - **Intervals, not calendars.** Pick a `start_interval` that covers the longest gap.
 - **Undelivered events are lost** once `jobrun` runs out of its time budget. The
@@ -90,6 +92,8 @@ The same pages with search are a site: `make docs-dev`.
 - **A skipped start or a killed wrapper is silent.** The server notices it by the deadline.
 - **CPU and memory are approximate**, on Linux only and without child processes.
 - **One server, one database.** Backups are up to you.
+
+What we want to change is in the [backlog](site/src/content/docs/dev/backlog.md).
 
 ## Team
 
