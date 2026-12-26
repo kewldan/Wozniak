@@ -93,6 +93,9 @@ Data lives in the `wozniak_db-data` volume and survives
 All containers use `restart: unless-stopped`, so the stack comes back after a
 host reboot.
 
+The stand is open to everyone. To close a deployment, add
+[basic auth in nginx](/Wozniak/guide/access/).
+
 ## Sending events
 
 The sender token is `WOZNIAK_TOKEN` from `/root/wozniak/.env`. Point `jobrun`
